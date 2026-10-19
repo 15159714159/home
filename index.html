@@ -859,7 +859,7 @@ white-space: nowrap; transition: transform 0.15s cubic-bezier(.34,1.56,.64,1), b
 }
 .load-model-btn:active { transform: scale(0.93); background: var(--bg-hover); }
 .load-model-btn:disabled { opacity: 0.5; }
-#modelDropdown {
+#modelDropdown, #confidantModelDropdown {
 background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 10px;
 margin-bottom: 14px; max-height: 180px; overflow-y: auto; display: none;
 }
@@ -1212,6 +1212,26 @@ color: var(--text-secondary); cursor: pointer; transition: background 0.15s ease
 }
 .diary-filter-tag:active { transform: scale(0.94); opacity: 0.85; }
 .diary-filter-tag.active { background: var(--accent); color: var(--accent-text); }
+
+/* 设定弹层：标题行 + 「对象」切换小胶囊（样式照抄 .diary-filter-tag，圆角改 999px） */
+.settings-title-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.settings-title-row .preset-title { margin-bottom: 0; }
+.settings-object-toggle {
+font-size: 12.5px; padding: 6px 14px; border-radius: 999px; background: var(--bg-subtle);
+color: var(--text-secondary); cursor: pointer; border: none; font-family: inherit;
+max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+transition: background 0.15s ease, color 0.15s ease, transform 0.15s cubic-bezier(.34,1.56,.64,1);
+}
+.settings-object-toggle:active { transform: scale(0.94); opacity: 0.85; }
+.settings-select {
+width: 100%; border: 1px solid var(--border-strong); border-radius: 10px;
+padding: 9px 12px; font-size: 16px; font-family: inherit; color: var(--text-primary);
+outline: none; margin-bottom: 12px; background: var(--bg-input);
+}
+.settings-select:focus { border-color: var(--text-faint); background: var(--bg-surface); }
+.settings-view-hidden { display: none !important; }
+.confidant-rules-label { font-size: 12px; color: var(--text-tertiary); margin-bottom: 6px; letter-spacing: 0.5px; }
+.confidant-rules-hint { font-size: 12px; color: var(--text-faint); margin: 0 0 14px 0; line-height: 1.5; }
 .diary-card { border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; background: var(--bg-elevated); }
 .diary-card.author-ranjun { background: var(--bg-hover); }
 .diary-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -2276,13 +2296,62 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
 
 <div class="sheet-overlay" id="settingsOverlay">
   <div class="sheet-panel">
-    <div class="preset-title" id="settingsPanelTitle">然竣的设定</div>
-    <div class="settings-label">你的名字</div>
-    <input class="settings-input" id="settingsUsername" type="text" placeholder="ao">
-    <div class="settings-label">然竣的名字</div>
-    <input class="settings-input" id="settingsName" type="text" placeholder="然竣">
-    <div class="settings-label" style="margin-top:16px;">性格与规则（长按可拖动排序/跨组）</div>
-    <div id="presetGroups"></div>
+    <div class="settings-title-row">
+      <div class="preset-title" id="settingsPanelTitle">然竣</div>
+      <button class="settings-object-toggle" id="settingsObjectToggle" type="button">朋友</button>
+    </div>
+
+    <!-- 然竣视图：内容与改动前逐字相同 -->
+    <div id="settingsYoriView">
+      <div class="settings-label">你的名字</div>
+      <input class="settings-input" id="settingsUsername" type="text" placeholder="ao">
+      <div class="settings-label">然竣的名字</div>
+      <input class="settings-input" id="settingsName" type="text" placeholder="然竣">
+      <div class="settings-label" style="margin-top:16px;">性格与规则（长按可拖动排序/跨组）</div>
+      <div id="presetGroups"></div>
+    </div>
+
+    <!-- 朋友视图：同一弹层同一套样式 -->
+    <div id="settingsConfidantView" class="settings-view-hidden">
+      <div class="settings-label">朋友的名字</div>
+      <input class="settings-input" id="confidantName" type="text" placeholder="朋友">
+      <div class="settings-label" style="margin-top:16px;">性格与规则（长按可拖动排序/跨组）</div>
+      <div id="confidantPresetGroups"></div>
+
+      <div class="settings-label" style="margin-top:16px;">💬 每个聊天的规矩</div>
+      <div class="confidant-rules-label" id="confidantRuleAoLabel">和ao的私聊</div>
+      <textarea class="settings-textarea" id="confidantRuleAo" style="min-height:90px;" placeholder="只在这个聊天里生效；留空就没有。"></textarea>
+      <div class="confidant-rules-label" id="confidantRuleYoriLabel">和然竣的私聊</div>
+      <textarea class="settings-textarea" id="confidantRuleYori" style="min-height:90px;" placeholder="只在这个聊天里生效；留空就没有。"></textarea>
+      <div class="confidant-rules-hint">只在这个聊天里生效；留空就没有。</div>
+
+      <div class="settings-label" style="margin-top:16px;">🔌 朋友的模型与接口</div>
+      <div class="settings-label">接口地址</div>
+      <input class="settings-input" id="confidantEndpoint" type="text" placeholder="https://api.openai.com/v1">
+      <div class="settings-label">密钥</div>
+      <div class="input-with-eye">
+        <input class="settings-input" id="confidantKey" type="password" placeholder="sk-...">
+        <button class="eye-btn" id="confidantEyeBtn" type="button">👁</button>
+      </div>
+      <div class="settings-label">模型</div>
+      <div class="model-row">
+        <input class="settings-input" id="confidantModel" type="text" placeholder="输入或从列表选择">
+        <button class="load-model-btn" id="confidantLoadModelsBtn" type="button">获取列表</button>
+      </div>
+      <div id="confidantModelDropdown"></div>
+      <div class="space-btn-row" style="margin-bottom:14px;">
+        <button class="preset-btn secondary" id="confidantCopyMainBtn" type="button">复制主聊天的地址和密钥</button>
+      </div>
+      <div class="settings-label">接口类型</div>
+      <select class="settings-select" id="confidantApiType">
+        <option value="">跟随主聊天</option>
+        <option value="openai">OpenAI 兼容</option>
+        <option value="native">Claude 原生</option>
+      </select>
+      <div class="settings-label">回复长度上限（max_tokens）</div>
+      <input class="settings-input" id="confidantMaxTokens" type="number" min="1" step="1" placeholder="留空 = 后端默认 600">
+    </div>
+
     <div class="preset-btn-row" style="margin-top:14px;">
       <button class="preset-btn secondary" id="settingsCancelBtn">取消</button>
       <button class="preset-btn primary" id="settingsSaveBtn">保存</button>
@@ -2517,6 +2586,28 @@ const LS_BG       = 'nest_bg';
 const LS_APPICON  = 'nest_appicon';
 const LS_DARK_MODE = 'nest_dark_mode';
 const LS_CHAT_THEME = 'nest_chat_theme';
+
+// 谈心朋友（3a）：与然竣那套完全平行的另一份存储。命名沿用 nest_ 前缀。
+const LS_CONFIDANT_NAME    = 'nest_confidant_name';
+const LS_CONFIDANT_PRESETS = 'nest_confidant_presets';
+const LS_CONFIDANT_CFG     = 'nest_confidant_cfg';
+const DEFAULT_CONFIDANT_NAME = '朋友';
+// 朋友只有两组：后端自己有框架块，没有「系统格式」这一组。
+const CONFIDANT_PRESET_GROUPS = [
+  { key: 'persona', emoji: '🧬', name: '性格人设' },
+  { key: 'rules',   emoji: '📏', name: '行为规则' }
+];
+let confidantName = DEFAULT_CONFIDANT_NAME;
+let confidantPresets = [];
+let confidantCfg = { endpoint: '', key: '', model: '', apiType: '', maxTokens: '', rules: { ao: '', yori: '' } };
+// 设定弹层当前显示哪个对象：'yori' | 'confidant'
+let settingsObject = 'yori';
+// 本次打开弹层期间，ao 有没有真的动过朋友那边（进过朋友视图 / 改过朋友的输入）。
+// 只用来决定「保存」要不要落 nest_confidant_* 三个键，见 settingsSaveBtn 里的注释。
+let confidantTouched = false;
+// 预设编辑弹层 #presetEditOverlay 是共用的：打开时记下它属于哪个 ctx，
+// 保存/删除按这个 ctx 走（防止「在朋友视图打开编辑、切回然竣再保存」写错对象）。
+let editingPresetCtx = null;
 
 /* ============================================================
 聊天主题（图片气泡皮肤）—— 素材来自 KakaoTalk 官方主题包，
@@ -3734,23 +3825,55 @@ function loadPresets() {
   persistPresets();
 }
 function persistPresets() { safeSetItem(LS_PRESETS, JSON.stringify(presets)); }
-function buildPersonaFromPresets() {
+function buildPersonaFromPresets() { return buildPersonaFromGroups(PRESET_GROUPS, presets); }
+function buildConfidantPersona() { return buildPersonaFromGroups(CONFIDANT_PRESET_GROUPS, confidantPresets); }
+// 人设拼接规则只有这一份（按组顺序 → 仅启用项 → 按 order → 双换行拼接）。
+// 然竣和朋友都走它，规则想改是两边一起改，不会漂。
+function buildPersonaFromGroups(groups, list) {
   let content = '';
-  PRESET_GROUPS.forEach(g => {
-    const items = presets.filter(p => p.group === g.key && p.enabled).sort((a,b) => a.order - b.order);
+  groups.forEach(g => {
+    const items = list.filter(p => p.group === g.key && p.enabled).sort((a,b) => a.order - b.order);
     items.forEach(p => { content += (content ? '\n\n' : '') + p.content; });
   });
   return content;
 }
 function syncPersonaFromPresets() { appPersona = buildPersonaFromPresets(); persistSettings(); }
-function renderPresetGroups() {
-  const container = document.getElementById('presetGroups'); container.innerHTML = '';
-  PRESET_GROUPS.forEach(g => {
+function persistConfidantPresets() { safeSetItem(LS_CONFIDANT_PRESETS, JSON.stringify(confidantPresets)); }
+function afterConfidantPresetChange() { scheduleAiConfigSync(); }
+
+/* ---------- 预设上下文 ----------
+   同一套渲染/拖动/编辑代码服务两个对象；这一层是本期唯一防串味的闸门：
+   然竣 ctx 的 persist/afterChange = persistPresets/syncPersonaFromPresets（行为与改动前逐字等价）；
+   朋友 ctx 只写 nest_confidant_presets 并调 scheduleAiConfigSync，
+   绝不碰 presets / LS_PRESETS / appPersona / LS_PERSONA / LS_NAME / LS_USERNAME。 */
+const YORI_PRESET_CTX = {
+  panelId: 'presetGroups',
+  groups: PRESET_GROUPS,
+  getList: () => presets,
+  setList: (arr) => { presets = arr; },
+  persist: persistPresets,
+  afterChange: syncPersonaFromPresets
+};
+const CONFIDANT_PRESET_CTX = {
+  panelId: 'confidantPresetGroups',
+  groups: CONFIDANT_PRESET_GROUPS,
+  getList: () => confidantPresets,
+  setList: (arr) => { confidantPresets = arr; },
+  persist: persistConfidantPresets,
+  afterChange: afterConfidantPresetChange
+};
+function getPresetCtx() { return settingsObject === 'confidant' ? CONFIDANT_PRESET_CTX : YORI_PRESET_CTX; }
+function renderPresetGroups(ctx) {
+  ctx = ctx || getPresetCtx();
+  const list = ctx.getList();
+  const container = document.getElementById(ctx.panelId); if (!container) return;
+  container.innerHTML = '';
+  ctx.groups.forEach(g => {
     const groupDiv = document.createElement('div'); groupDiv.className = 'preset-group';
     const title = document.createElement('div'); title.className = 'preset-group-title';
     title.textContent = `${g.emoji} ${g.name}`; groupDiv.appendChild(title);
     const cardsWrap = document.createElement('div'); cardsWrap.className = 'preset-group-cards'; cardsWrap.dataset.group = g.key;
-    const items = presets.filter(p => p.group === g.key).sort((a,b) => a.order - b.order);
+    const items = list.filter(p => p.group === g.key).sort((a,b) => a.order - b.order);
     items.forEach(p => {
       const card = document.createElement('div');
       card.className = 'preset-card' + (p.enabled ? '' : ' disabled'); card.dataset.presetId = p.id;
@@ -3758,25 +3881,25 @@ function renderPresetGroups() {
       card.appendChild(noteSpan);
       const switchLabel = document.createElement('label'); switchLabel.className = 'ios-switch';
       const switchInput = document.createElement('input'); switchInput.type = 'checkbox'; switchInput.checked = p.enabled;
-      switchInput.addEventListener('change', () => { p.enabled = switchInput.checked; persistPresets(); syncPersonaFromPresets(); card.classList.toggle('disabled', !p.enabled); });
+      switchInput.addEventListener('change', () => { p.enabled = switchInput.checked; ctx.persist(); ctx.afterChange(); card.classList.toggle('disabled', !p.enabled); });
       const switchSlider = document.createElement('span'); switchSlider.className = 'ios-switch-slider';
       switchLabel.appendChild(switchInput); switchLabel.appendChild(switchSlider); card.appendChild(switchLabel);
       const pencilBtn = document.createElement('button'); pencilBtn.className = 'preset-pencil'; pencilBtn.textContent = '✎';
-      pencilBtn.addEventListener('click', (e) => { e.stopPropagation(); openPresetEdit(p.id); }); card.appendChild(pencilBtn);
-      attachPresetDrag(card, p); cardsWrap.appendChild(card);
+      pencilBtn.addEventListener('click', (e) => { e.stopPropagation(); openPresetEdit(p.id, ctx); }); card.appendChild(pencilBtn);
+      attachPresetDrag(card, p, ctx); cardsWrap.appendChild(card);
     });
     groupDiv.appendChild(cardsWrap);
     const addBtn = document.createElement('div'); addBtn.className = 'preset-add-card'; addBtn.textContent = '+ 新条目';
     addBtn.addEventListener('click', () => {
-      const existingOrders = presets.filter(x => x.group === g.key).map(x => x.order);
+      const existingOrders = list.filter(x => x.group === g.key).map(x => x.order);
       const maxOrder = existingOrders.length > 0 ? Math.max(...existingOrders) : -1;
       const newP = { id: genId(), group: g.key, note: '新条目', content: '', enabled: true, order: maxOrder + 1 };
-      presets.push(newP); persistPresets(); syncPersonaFromPresets(); renderPresetGroups(); openPresetEdit(newP.id);
+      list.push(newP); ctx.persist(); ctx.afterChange(); renderPresetGroups(ctx); openPresetEdit(newP.id, ctx);
     });
     groupDiv.appendChild(addBtn); container.appendChild(groupDiv);
   });
 }
-function attachPresetDrag(cardEl, preset) {
+function attachPresetDrag(cardEl, preset, ctx) {
   let startX = 0, startY = 0, timer = null, dragging = false, ghostEl = null, placeholderEl = null;
   function onMove(e) {
     if (!dragging) return; e.preventDefault();
@@ -3795,7 +3918,7 @@ function attachPresetDrag(cardEl, preset) {
   }
   function onEnd() {
     clearTimeout(timer);
-    if (dragging) commitDragOrder(preset.id, placeholderEl);
+    if (dragging) commitDragOrder(preset.id, placeholderEl, ctx);
     if (ghostEl) { ghostEl.remove(); ghostEl = null; }
     if (placeholderEl) { placeholderEl.remove(); placeholderEl = null; }
     dragging = false;
@@ -3823,18 +3946,20 @@ function attachPresetDrag(cardEl, preset) {
   }, { passive: true });
   cardEl.addEventListener('touchend', () => { if (!dragging) clearTimeout(timer); });
 }
-function commitDragOrder(presetId, placeholderEl) {
+function commitDragOrder(presetId, placeholderEl, ctx) {
+  ctx = ctx || getPresetCtx();
+  const list = ctx.getList();
   const groupEl = placeholderEl.closest('.preset-group-cards');
-  if (!groupEl) { renderPresetGroups(); return; }
+  if (!groupEl) { renderPresetGroups(ctx); return; }
   const newGroup = groupEl.dataset.group;
   const siblingIds = Array.from(groupEl.children).map(child => {
     if (child === placeholderEl) return presetId;
     return child.dataset.presetId;
   }).filter(Boolean);
-  const movedPreset = presets.find(p => p.id === presetId);
+  const movedPreset = list.find(p => p.id === presetId);
   if (movedPreset) movedPreset.group = newGroup;
-  siblingIds.forEach((id, idx) => { const p = presets.find(x => x.id === id); if (p) p.order = idx; });
-  persistPresets(); syncPersonaFromPresets(); renderPresetGroups();
+  siblingIds.forEach((id, idx) => { const p = list.find(x => x.id === id); if (p) p.order = idx; });
+  ctx.persist(); ctx.afterChange(); renderPresetGroups(ctx);
 }
 
 const presetEditOverlay  = document.getElementById('presetEditOverlay');
@@ -3844,8 +3969,10 @@ const presetEditSaveBtn  = document.getElementById('presetEditSaveBtn');
 const presetEditCancelBtn= document.getElementById('presetEditCancelBtn');
 const presetEditDeleteBtn= document.getElementById('presetEditDeleteBtn');
 
-function openPresetEdit(presetId) {
-  const p = presets.find(x => x.id === presetId); if (!p) return;
+function openPresetEdit(presetId, ctx) {
+  ctx = ctx || getPresetCtx();
+  const p = ctx.getList().find(x => x.id === presetId); if (!p) return;
+  editingPresetCtx = ctx;
   editingPresetId = presetId; editingPresetOriginal = { note: p.note, content: p.content };
   presetEditNote.value = p.note; presetEditContent.value = p.content;
   updatePresetEditSaveState(); presetEditOverlay.classList.add('show');
@@ -3858,23 +3985,27 @@ presetEditNote.addEventListener('input', updatePresetEditSaveState);
 presetEditContent.addEventListener('input', updatePresetEditSaveState);
 function closePresetEditAttempt() {
   const changed = presetEditNote.value !== editingPresetOriginal.note || presetEditContent.value !== editingPresetOriginal.content;
-  if (changed && !confirm('未保存的修改将丢失，确定离开？')) return;
-  presetEditOverlay.classList.remove('show'); editingPresetId = null;
+  if (changed && !confirm('未保存的修改将丢失，确定离开？')) return false;
+  presetEditOverlay.classList.remove('show'); editingPresetId = null; editingPresetCtx = null;
+  return true;
 }
 presetEditCancelBtn.addEventListener('click', closePresetEditAttempt);
 presetEditOverlay.addEventListener('click', e => { if (e.target === presetEditOverlay) closePresetEditAttempt(); });
 presetEditSaveBtn.addEventListener('click', () => {
   if (presetEditSaveBtn.disabled) return;
-  const p = presets.find(x => x.id === editingPresetId); if (!p) return;
+  const ctx = editingPresetCtx || getPresetCtx();
+  const p = ctx.getList().find(x => x.id === editingPresetId); if (!p) return;
   p.note = presetEditNote.value.trim() || '未命名'; p.content = presetEditContent.value;
-  persistPresets(); syncPersonaFromPresets(); renderPresetGroups(); presetEditOverlay.classList.remove('show');
-  showToast('已保存'); editingPresetId = null;
+  ctx.persist(); ctx.afterChange(); renderPresetGroups(ctx); presetEditOverlay.classList.remove('show');
+  showToast('已保存'); editingPresetId = null; editingPresetCtx = null;
 });
 presetEditDeleteBtn.addEventListener('click', () => {
   if (!editingPresetId) return;
   if (!confirm('删除此条目？此操作不可恢复。')) return;
-  presets = presets.filter(x => x.id !== editingPresetId); persistPresets(); syncPersonaFromPresets(); renderPresetGroups();
-  presetEditOverlay.classList.remove('show'); editingPresetId = null;
+  const ctx = editingPresetCtx || getPresetCtx();
+  ctx.setList(ctx.getList().filter(x => x.id !== editingPresetId));
+  ctx.persist(); ctx.afterChange(); renderPresetGroups(ctx);
+  presetEditOverlay.classList.remove('show'); editingPresetId = null; editingPresetCtx = null;
 });
 
 /* ============================================================
@@ -3971,6 +4102,20 @@ function scheduleAiConfigSync() {
     // 不带的话后台所有生成（主聊天/wake/暖手宝）永远按硬编码 0.9 跑，设置页这个滑杆等于只管前端本地。
     // 依赖 supabase_migration_21.sql 的 ai_config.temperature 列先落地，否则 PostgREST 会整条 400。
     const payload = { api_key: cfg.key || '', endpoint: cfg.endpoint || '', model: cfg.model || '', persona: appPersona ? appPersona.trim() : '', temperature: cfg.temp != null ? cfg.temp : null, tools_enabled: !!cfg.toolsEnabled, claude_native: !!cfg.claudeNative, ctx_limit: cfg.ctxLimit || 6000, wake_interval_min: cfg.wakeIntervalMin || null, wake_tool_round_limit: cfg.wakeToolRoundLimit || null, wake_prompt_template: (cfg.wakePromptTemplate && cfg.wakePromptTemplate.trim()) || null, cedar_toy_enabled: !!cfg.cedarToyEnabled, spicy_enabled: !!cfg.spicyEnabled, bookclub_enabled: !!cfg.bookclubEnabled, judge_model: (cfg.judgeModel && cfg.judgeModel.trim()) || null };
+    // 朋友（谈心朋友）字段：**只在"这台设备配置过朋友"时才带**——没配置过的设备（新浏览器/第二台
+    // 设备）一个朋友字段都不发。writeAiConfig 是浅合并，但空值照样会把另一台设备已经填好的值冲掉
+    // （历史上有过整体覆盖类事故）。空字符串 = 用户主动清空了，照发。
+    if (confidantStored()) {
+      const mtRaw = String(confidantCfg.maxTokens == null ? '' : confidantCfg.maxTokens).trim();
+      payload.confidant_name           = confidantName || '';
+      payload.confidant_persona        = buildConfidantPersona();
+      payload.confidant_endpoint       = confidantCfg.endpoint || '';
+      payload.confidant_api_key        = confidantCfg.key || '';
+      payload.confidant_model          = confidantCfg.model || '';
+      payload.confidant_api_type       = confidantCfg.apiType || '';
+      payload.confidant_max_tokens     = mtRaw === '' ? null : (Number(mtRaw) > 0 ? Math.floor(Number(mtRaw)) : null);
+      payload.confidant_channel_rules  = { ao: confidantCfg.rules.ao || '', yori: confidantCfg.rules.yori || '' };
+    }
     const MAX_ATTEMPTS = 3;
     let lastErr = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -7055,8 +7200,140 @@ document.getElementById('avatarBtn').addEventListener('click', (e) => {
 const settingsOverlay  = document.getElementById('settingsOverlay');
 const settingsUsername = document.getElementById('settingsUsername');
 const settingsName     = document.getElementById('settingsName');
-function openSettingsPanel() { settingsUsername.value = appUsername; settingsName.value = appName; renderPresetGroups(); settingsOverlay.classList.add('show'); }
+/* ---------- 谈心朋友（3a）：设定弹层里的第二个对象 ----------
+   存储：nest_confidant_name / nest_confidant_presets / nest_confidant_cfg。
+   朋友这一路的读写全部绕开 presets / LS_PRESETS / appPersona / LS_PERSONA / LS_NAME / LS_USERNAME。 */
+function confidantStored() {
+  // 「这台设备配置过朋友」的判据：三个键里有任意一个存在（哪怕是空串，也是用户主动清空的结果）。
+  try {
+    return localStorage.getItem(LS_CONFIDANT_CFG) != null
+        || localStorage.getItem(LS_CONFIDANT_PRESETS) != null
+        || localStorage.getItem(LS_CONFIDANT_NAME) != null;
+  } catch (e) { return false; }
+}
+function loadConfidantSettings() {
+  let c = {};
+  try {
+    const raw = localStorage.getItem(LS_CONFIDANT_CFG);
+    if (raw) c = JSON.parse(raw) || {};
+  } catch (e) { c = {}; }
+  confidantCfg = {
+    endpoint: typeof c.endpoint === 'string' ? c.endpoint : '',
+    key:      typeof c.key === 'string' ? c.key : '',
+    model:    typeof c.model === 'string' ? c.model : '',
+    apiType:  (c.apiType === 'openai' || c.apiType === 'native') ? c.apiType : '',
+    maxTokens: (c.maxTokens == null ? '' : String(c.maxTokens)),
+    rules: {
+      ao:   (c.rules && typeof c.rules.ao === 'string') ? c.rules.ao : '',
+      yori: (c.rules && typeof c.rules.yori === 'string') ? c.rules.yori : ''
+    }
+  };
+  let n = null;
+  try { n = localStorage.getItem(LS_CONFIDANT_NAME); } catch (e) { n = null; }
+  // 注意区分「键不存在」和「键存在但是空串」：后者是用户主动清空，要原样保留、原样同步
+  //（后端把空/缺省都当"朋友"），不能悄悄变回默认名。
+  confidantName = (n == null) ? DEFAULT_CONFIDANT_NAME : n;
+  let list = null;
+  try {
+    const raw = localStorage.getItem(LS_CONFIDANT_PRESETS);
+    if (raw) list = JSON.parse(raw);
+  } catch (e) { list = null; }
+  // 加载阶段**不种卡、不落盘**——一旦在这里写了 nest_confidant_presets，
+  // 没配过朋友的设备也会被 confidantStored() 判成"配置过"，护栏就失效了。
+  confidantPresets = Array.isArray(list) ? list : [];
+}
+function seedConfidantPresetInMemory() {
+  // 种一张**空内容**的卡（不写任何默认人设文案，人设由 ao 自己写）。
+  // 只在内存里种：**不落盘**。落盘就制造出 nest_confidant_presets 这个键，
+  // 于是"只是进来逛了一圈"的设备也会被 confidantStored() 判成"配置过朋友"，
+  // 之后再同步就会把空的人设发上去、冲掉另一台设备已经填好的值。
+  // 真等 ao 动了这张卡（开关/编辑/新增）时，ctx.persist() 自然会把它写下去。
+  confidantPresets = [ { id: genId(), group: 'persona', note: '基础性格', content: '', enabled: true, order: 0 } ];
+}
+function persistConfidantCfg() {
+  const mtRaw = String(confidantCfg.maxTokens == null ? '' : confidantCfg.maxTokens).trim();
+  const out = {
+    endpoint: confidantCfg.endpoint || '',
+    key:      confidantCfg.key || '',
+    model:    confidantCfg.model || '',
+    apiType:  confidantCfg.apiType || '',
+    maxTokens: mtRaw === '' ? null : (Number(mtRaw) > 0 ? Math.floor(Number(mtRaw)) : null),
+    rules: { ao: confidantCfg.rules.ao || '', yori: confidantCfg.rules.yori || '' }
+  };
+  safeSetItem(LS_CONFIDANT_CFG, JSON.stringify(out));
+}
+function confidantDisplayName() { return confidantName || DEFAULT_CONFIDANT_NAME; }
+function fillConfidantInputs() {
+  document.getElementById('confidantName').value = confidantName || '';
+  document.getElementById('confidantEndpoint').value = confidantCfg.endpoint || '';
+  document.getElementById('confidantKey').value = confidantCfg.key || '';
+  document.getElementById('confidantModel').value = confidantCfg.model || '';
+  document.getElementById('confidantApiType').value = confidantCfg.apiType || '';
+  document.getElementById('confidantMaxTokens').value =
+    (confidantCfg.maxTokens == null || confidantCfg.maxTokens === '') ? '' : confidantCfg.maxTokens;
+  document.getElementById('confidantRuleAo').value = confidantCfg.rules.ao || '';
+  document.getElementById('confidantRuleYori').value = confidantCfg.rules.yori || '';
+  const dd = document.getElementById('confidantModelDropdown'); dd.style.display = 'none'; dd.innerHTML = '';
+  const ki = document.getElementById('confidantKey'); ki.type = 'password';
+  document.getElementById('confidantEyeBtn').textContent = '👁';
+}
+// 切换视图只切显示与渲染，**不重填输入框**——没保存的输入不能因为点了一下胶囊就丢。
+function renderSettingsView() {
+  const isConf = settingsObject === 'confidant';
+  document.getElementById('settingsYoriView').classList.toggle('settings-view-hidden', isConf);
+  document.getElementById('settingsConfidantView').classList.toggle('settings-view-hidden', !isConf);
+  document.getElementById('settingsPanelTitle').textContent = isConf ? confidantDisplayName() : (appName || '然竣');
+  // 胶囊上写的是**另一个**对象的名字。
+  document.getElementById('settingsObjectToggle').textContent = isConf ? (appName || '然竣') : confidantDisplayName();
+  if (isConf) {
+    document.getElementById('confidantRuleAoLabel').textContent = `和${appUsername || 'ao'}的私聊`;
+    document.getElementById('confidantRuleYoriLabel').textContent = `和${appName || '然竣'}的私聊`;
+    renderPresetGroups(CONFIDANT_PRESET_CTX);
+  } else {
+    renderPresetGroups(YORI_PRESET_CTX);
+  }
+}
+function openSettingsPanel() {
+  settingsObject = 'yori'; confidantTouched = false;
+  // 打开面板这一下只读不改：不写 localStorage、不同步后端。设备上"没配过朋友"的那个判据
+  //（confidantStored）因此不会被这次打开污染。
+  loadConfidantSettings();
+  fillConfidantInputs();
+  settingsUsername.value = appUsername; settingsName.value = appName;
+  settingsOverlay.classList.add('show');
+  renderSettingsView();
+}
 function closeSettingsPanel() { settingsOverlay.classList.remove('show'); }
+document.getElementById('settingsObjectToggle').addEventListener('click', () => {
+  // 编辑弹层开着时先关掉；用户在"未保存的修改将丢失"上点了取消，就不切换。
+  if (presetEditOverlay.classList.contains('show') && !closePresetEditAttempt()) return;
+  editingPresetId = null; editingPresetCtx = null;
+  if (settingsObject !== 'confidant') {
+    settingsObject = 'confidant';
+    if (!confidantPresets.length) seedConfidantPresetInMemory();
+  } else { settingsObject = 'yori'; }
+  renderSettingsView();
+});
+// 朋友那边的任何输入都算"动过"（只用于保存时判断要不要落 friend 那三个键）。
+document.getElementById('settingsConfidantView').addEventListener('input', () => { confidantTouched = true; });
+document.getElementById('settingsConfidantView').addEventListener('change', () => { confidantTouched = true; });
+document.getElementById('confidantEyeBtn').addEventListener('click', () => {
+  const ki = document.getElementById('confidantKey'), eb = document.getElementById('confidantEyeBtn');
+  const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eb.textContent = show ? '🙈' : '👁';
+});
+document.getElementById('confidantLoadModelsBtn').addEventListener('click', () => {
+  // 用**朋友自己的**地址/密钥取列表，不是主聊天那份。
+  const endpoint = document.getElementById('confidantEndpoint').value.trim().replace(/\/$/,'');
+  const key      = document.getElementById('confidantKey').value.trim();
+  fetchModelsInto(endpoint, key, document.getElementById('confidantModel'), document.getElementById('confidantModelDropdown'), document.getElementById('confidantLoadModelsBtn'));
+});
+document.getElementById('confidantCopyMainBtn').addEventListener('click', () => {
+  // 只填框，不弹 toast 显示值、不 console.log——密钥不进 DOM 文本之外的任何地方。
+  const cfg = getConfig();
+  document.getElementById('confidantEndpoint').value = (cfg.endpoint || '').trim().replace(/\/$/,'');
+  document.getElementById('confidantKey').value = (cfg.key || '').trim();
+  confidantTouched = true;
+});
 document.getElementById('sideAvatarBtn').addEventListener('click', () => openAvatarCropper(LS_AVATAR, applyAvatar));
 document.getElementById('sideUserAvatarBtn').addEventListener('click', () => openAvatarCropper(LS_USER_AVATAR, applyUserAvatar));
 document.getElementById('sideSettingsBtn').addEventListener('click', openSettingsPanel);
@@ -7082,10 +7359,35 @@ document.getElementById('kthemeFileInput').addEventListener('change', async (e) 
   }
   catch (err) { alert('注入失败：' + (err.message || err)); }
 });
-document.getElementById('settingsSaveBtn').addEventListener('click', () => {
+function settingsSaveHandler() {
+  // 然竣这一路：写法与改动前完全一致（appUsername/appName/appPersona 三个全局）。
   appUsername = settingsUsername.value.trim() || 'ao'; appName = settingsName.value.trim() || '然竣';
-  appPersona = buildPersonaFromPresets(); persistSettings(); applyGlobalNames(); showToast('设定已保存'); closeSettingsPanel();
-});
+  appPersona = buildPersonaFromPresets(); persistSettings();
+  const isConf = settingsObject === 'confidant';
+  // 朋友这一路：保存同时保存两个视图的内容；但只有在「这台设备已经配过朋友」或
+  // 「本次确实在朋友视图里动过 / 正站在朋友视图里」时才落 nest_confidant_* 三个键——
+  // 否则在没配过朋友的设备上点一下保存，就会凭空造出空的朋友配置并同步上去，
+  // 冲掉另一台设备填好的值（历史上有过整体覆盖类事故）。
+  if (confidantStored() || confidantTouched || isConf) {
+    confidantName = document.getElementById('confidantName').value.trim();
+    // 空名字就是空名字（不落成默认"朋友"）：后端把空/缺省都当"朋友"，原样发空串才
+    // 反映 ao 的真实输入，也才和同步 payload 的"空字符串照发"一致。
+    confidantCfg.endpoint = document.getElementById('confidantEndpoint').value.trim().replace(/\/$/,'');
+    confidantCfg.key      = document.getElementById('confidantKey').value.trim();
+    confidantCfg.model    = document.getElementById('confidantModel').value.trim();
+    confidantCfg.apiType  = document.getElementById('confidantApiType').value || '';
+    confidantCfg.maxTokens = document.getElementById('confidantMaxTokens').value;
+    confidantCfg.rules.ao   = document.getElementById('confidantRuleAo').value;
+    confidantCfg.rules.yori = document.getElementById('confidantRuleYori').value;
+    safeSetItem(LS_CONFIDANT_NAME, confidantName);
+    persistConfidantCfg(); persistConfidantPresets();
+  }
+  applyGlobalNames(); showToast('设定已保存');
+  // 停在朋友视图里点保存：不关弹层，标题/胶囊/规矩标签立刻跟着新名字变（ao 手测清单里的
+  // "改名字→标题和椭圆文字立即跟着变（保存后）"）。在然竣视图点保存仍按老样子关弹层。
+  if (isConf) renderSettingsView(); else closeSettingsPanel();
+}
+document.getElementById('settingsSaveBtn').addEventListener('click', settingsSaveHandler);
 
 /* ============================================================
 副聊天预设面板
@@ -9429,6 +9731,7 @@ window.addEventListener('DOMContentLoaded', () => {
   loadDarkMode();
   loadSettings();
   loadPresets();
+  loadConfidantSettings();
   loadConfig();
   await migrateLocalStorageToIdb();
   await loadMessages();
