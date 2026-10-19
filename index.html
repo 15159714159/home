@@ -481,13 +481,14 @@ height: 100%; display: flex; align-items: center; justify-content: center;
 color: var(--text-faint); font-size: 14px;
 }
 
-#chatScroll, .subchat-scroll {
+#chatScroll, .subchat-scroll, .friend-scroll {
   padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 58px) 10px calc(var(--composer-h, 64px) + 12px) 10px;
   min-width: 0;
 }
 /* 皮肤主题（含以后注入的）统一贴边：只要挂了 data-chat-theme 就把左右留白压到 4px；
    默认皮肤没有该属性，不受影响（用户拍板 2026-08-24）。 */
-#page-chat[data-chat-theme] #chatScroll, body[data-chat-theme] .subchat-scroll {
+#page-chat[data-chat-theme] #chatScroll, body[data-chat-theme] .subchat-scroll,
+body[data-chat-theme] .friend-scroll {
   padding-left: 4px; padding-right: 4px;
 }
 .msg-row { display: flex; margin-bottom: 10px; align-items: flex-end; min-width: 0; }
@@ -941,7 +942,7 @@ transition: transform 0.15s cubic-bezier(.34,1.56,.64,1), opacity 0.15s ease;
 }
 .attach-remove:active { transform: scale(0.85); opacity: 0.7; }
 
-#composerStack, #subComposerStack {
+#composerStack, #subComposerStack, #friendComposerStack {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 40;
   display: flex; flex-direction: column;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
@@ -1232,6 +1233,80 @@ outline: none; margin-bottom: 12px; background: var(--bg-input);
 .settings-view-hidden { display: none !important; }
 .confidant-rules-label { font-size: 12px; color: var(--text-tertiary); margin-bottom: 6px; letter-spacing: 0.5px; }
 .confidant-rules-hint { font-size: 12px; color: var(--text-faint); margin: 0 0 14px 0; line-height: 1.5; }
+
+/* ============================================================
+   谈心朋友 3b：朋友页 / 朋友×然竣（只读）/ 朋友的记忆
+   —— 只用现有变量，深色模式自动跟；小屏 16px 边距、不产生横向滚动。
+   ============================================================ */
+#page-friend, #page-friendyori {
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-app);
+}
+.friend-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.friend-scroll-ro { padding: 6px 10px 24px 10px; }
+.friend-center {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+  display: none; align-items: center; justify-content: center;
+  padding: 78px 16px 96px 16px; text-align: center;
+  font-size: 13.5px; line-height: 20px; color: var(--text-tertiary); pointer-events: none;
+}
+.friend-ro-note {
+  flex-shrink: 0; padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 56px) 16px 6px 16px;
+  text-align: center; font-size: 11.5px; line-height: 16px; color: var(--text-faint);
+}
+.friend-lock {
+  flex: 1; min-height: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 56px) 16px 32px 16px; text-align: center;
+}
+.friend-lock > * { max-width: 320px; width: 100%; }
+.friend-lock-icon { font-size: 34px; line-height: 1; }
+.friend-lock-text { font-size: 13.5px; line-height: 21px; color: var(--text-secondary); }
+.friend-lock .settings-input { margin: 4px 0 0 0; text-align: center; }
+.friend-lock-btn { width: 100%; }
+.friend-lock-hint { font-size: 11.5px; line-height: 17px; color: var(--text-faint); }
+.friend-wait-row { display: flex; justify-content: flex-start; margin: 2px 0 12px 0; }
+.friend-wait-row .chat-wait { margin: 0; }
+/* 默认收起：只有当前页是朋友页、且朋友已配置好时才由 switchPage/syncFriendComposer 打开 */
+#friendComposerStack { display: none; }
+/* 朋友×然竣：然竣在右。复用 ai 气泡与名字行，只把头像/名字挪到右边——
+   **不是** ao 的黄气泡（ao 在这页是旁观者，没有自己的发言）。 */
+.msg-row.ai.side-right { justify-content: flex-end; flex-direction: row-reverse; }
+.msg-row.ai.side-right .msg-col { align-items: flex-end; }
+.msg-row.ai.side-right .msg-name-line { justify-content: flex-end; }
+
+/* ---------- 朋友的记忆管理 ---------- */
+.confidant-mem-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.confidant-mem-toolbar .preset-btn { flex: 0 0 auto; padding: 8px 16px; }
+.confidant-mem-list {
+  display: flex; flex-direction: column; gap: 8px;
+  overflow-y: auto; min-height: 48px; max-height: 46vh;
+}
+.confidant-mem-item { background: var(--bg-elevated); border-radius: 12px; padding: 10px 12px; }
+.confidant-mem-text {
+  font-size: 14px; line-height: 20px; color: var(--text-primary);
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  cursor: pointer;
+}
+.confidant-mem-text.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.confidant-mem-meta { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.confidant-mem-tag {
+  font-size: 10.5px; line-height: 16px; padding: 1px 8px; border-radius: 8px;
+  background: var(--bg-subtle); color: var(--text-tertiary); white-space: nowrap;
+}
+.confidant-mem-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.confidant-mem-btn {
+  background: none; border: none; font-size: 14px; line-height: 20px; padding: 2px 6px;
+  color: var(--text-tertiary); cursor: pointer; border-radius: 8px; font-family: inherit;
+  transition: transform 0.15s cubic-bezier(.34,1.56,.64,1), opacity 0.15s ease;
+}
+.confidant-mem-btn:active { transform: scale(0.88); opacity: 0.7; }
+.confidant-mem-btn.pinned { color: var(--accent); }
+.confidant-mem-empty { text-align: center; padding: 26px 12px; font-size: 13px; color: var(--text-faint); }
+.confidant-mem-editor { display: none; margin-bottom: 12px; }
+.confidant-mem-editor-title { font-size: 12px; color: var(--text-tertiary); margin-bottom: 6px; letter-spacing: 0.5px; }
+.confidant-mem-counter { font-size: 11px; line-height: 16px; color: var(--text-faint); text-align: right; margin: -8px 0 10px 0; }
+.confidant-mem-counter.over { color: #c0392b; }
 .diary-card { border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; background: var(--bg-elevated); }
 .diary-card.author-ranjun { background: var(--bg-hover); }
 .diary-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -1746,6 +1821,8 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
     </div>
   </div>
   <div class="side-nav-item active" data-nav="chat">主聊天</div>
+  <div class="side-nav-item" data-nav="friend" id="sideNavFriend">朋友</div>
+  <div class="side-nav-item" data-nav="friendyori" id="sideNavFriendYori">🔒 然竣×朋友</div>
   <div class="side-nav-item" data-nav="diary">日记</div>
   <div class="side-nav-item" id="chatThemeLink">聊天主题</div>
   <div class="side-nav-item" data-nav="space">Space</div>
@@ -2039,6 +2116,25 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
     <div class="subchat-scroll" id="subchatScroll"></div>
   </div>
 
+  <!-- 朋友（ao × 朋友 私聊）：观感照抄主聊天；数据只活在内存，服务器是真源 -->
+  <div class="page" id="page-friend">
+    <div class="friend-scroll" id="friendScroll"></div>
+    <div class="friend-center" id="friendEmpty"></div>
+  </div>
+
+  <!-- 朋友×然竣：ao 是旁观者，默认上锁、解锁后也只读（没有输入栏） -->
+  <div class="page" id="page-friendyori">
+    <div class="friend-ro-note" id="friendYoriNote" style="display:none;"></div>
+    <div class="friend-scroll friend-scroll-ro" id="friendYoriScroll"></div>
+    <div class="friend-lock" id="friendYoriLock">
+      <div class="friend-lock-icon">🔒</div>
+      <div class="friend-lock-text" id="friendYoriLockText"></div>
+      <input class="settings-input" id="friendYoriPass" type="password" placeholder="口令" autocomplete="off">
+      <button class="preset-btn primary friend-lock-btn" id="friendYoriUnlockBtn" type="button">解锁</button>
+      <div class="friend-lock-hint" id="friendYoriLockHint" style="display:none;"></div>
+    </div>
+  </div>
+
   <div class="page" id="page-vocab">
     <div class="tabs">
       <div class="tab active" data-vtab="study">words</div>
@@ -2178,6 +2274,12 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
     <textarea class="subchat-textinput" id="subchatTextInput" rows="1" placeholder="说点什么…"></textarea>
     <button class="emoji-toggle-btn" id="subEmojiToggleBtn"></button>
     <button class="subchat-sendbtn" id="subchatSendBtn" disabled><span class="send-icon">↑</span></button>
+  </div>
+</div>
+<div id="friendComposerStack">
+  <div class="subchat-inputbar" id="friendInputBar">
+    <textarea class="subchat-textinput" id="friendTextInput" rows="1" placeholder="跟朋友说点什么…"></textarea>
+    <button class="subchat-sendbtn" id="friendSendBtn" disabled><span class="send-icon">↑</span></button>
   </div>
 </div>
 </div>
@@ -2350,6 +2452,9 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
       </select>
       <div class="settings-label">回复长度上限（max_tokens）</div>
       <input class="settings-input" id="confidantMaxTokens" type="number" min="1" step="1" placeholder="留空 = 后端默认 600">
+      <div class="space-btn-row" style="margin-bottom:14px;">
+        <button class="preset-btn secondary" id="confidantManageMemoryBtn" type="button">管理朋友的记忆</button>
+      </div>
     </div>
 
     <div class="preset-btn-row" style="margin-top:14px;">
@@ -2372,6 +2477,31 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
     </div>
     <div style="text-align:center; margin-top:14px;">
       <span id="presetEditDeleteBtn" style="color:#c0392b; font-size:13px; cursor:pointer;">删除此条目</span>
+    </div>
+  </div>
+</div>
+
+<div class="sheet-overlay" id="confidantMemoryOverlay">
+  <div class="sheet-panel" style="max-height:86vh;">
+    <div class="settings-title-row">
+      <div class="preset-title" id="confidantMemoryTitle">朋友的记忆</div>
+    </div>
+    <div class="confidant-mem-toolbar">
+      <button class="preset-btn secondary" id="confidantMemAddBtn" type="button">＋ 新增</button>
+    </div>
+    <div class="confidant-mem-editor" id="confidantMemEditor">
+      <div class="confidant-mem-editor-title" id="confidantMemEditorTitle">新增一条记忆</div>
+      <textarea class="settings-textarea" id="confidantMemEditorText" style="min-height:90px;" placeholder="朋友该记住的事…"></textarea>
+      <div class="confidant-mem-counter" id="confidantMemCounter">0/500</div>
+      <div class="preset-btn-row">
+        <button class="preset-btn secondary" id="confidantMemEditorCancel" type="button">取消</button>
+        <button class="preset-btn primary" id="confidantMemEditorSave" type="button" disabled>保存</button>
+      </div>
+    </div>
+    <div class="confidant-mem-list" id="confidantMemList"></div>
+    <div class="confidant-mem-empty" id="confidantMemEmpty" style="display:none;">朋友的记忆本还是空的</div>
+    <div class="preset-btn-row" style="margin-top:14px;">
+      <button class="preset-btn secondary" id="confidantMemCloseBtn" type="button">关闭</button>
     </div>
   </div>
 </div>
@@ -3811,6 +3941,8 @@ function applyGlobalNames() {
   if (raoTag) raoTag.textContent = appUsername;
   if (rranjunTag) rranjunTag.textContent = appName;
   renderDiaries();
+  // 3b：侧栏两个新入口的名字 / 朋友页输入框提示也随 appName、朋友名走（改名后立即变）
+  refreshConfidantNavNames();
 }
 
 /* ============================================================
@@ -5935,8 +6067,11 @@ function regenerateMessage(msg, ctx) {
   const arr = ctx.getArray(); const idx = arr.findIndex(m => m.id === msg.id); if (idx === -1) return;
   arr.splice(idx + 1); ctx.persist(); ctx.renderAll(); ctx.callAPI(msg);
 }
-function buildAiAvatarEl() {
+// 3b：overrideText 有值时画成「固定头像」（朋友的名字首字）——不读 LS_AVATAR，
+// 也不受 patchChatAvatars（换然竣头像）牵连；没传时行为与改动前逐字一致。
+function buildAiAvatarEl(overrideText) {
   const av = document.createElement('div'); av.className = 'msg-ai-avatar';
+  if (overrideText) { av.classList.add('fixed-avatar'); av.textContent = String(overrideText); return av; }
   const v = localStorage.getItem(LS_AVATAR);
   if (v) { const img = document.createElement('img'); img.src = v; av.appendChild(img); }
   else { av.textContent = '🐾'; }
@@ -5944,7 +6079,7 @@ function buildAiAvatarEl() {
 }
 function patchChatAvatars() {
   const v = localStorage.getItem(LS_AVATAR);
-  document.querySelectorAll('.msg-ai-avatar:not(.spacer)').forEach(av => {
+  document.querySelectorAll('.msg-ai-avatar:not(.spacer):not(.fixed-avatar)').forEach(av => {
     av.innerHTML = '';
     if (v) { const img = document.createElement('img'); img.src = v; av.appendChild(img); }
     else { av.textContent = '🐾'; }
@@ -6440,13 +6575,21 @@ function setLiveThinkingText(col, text) {
   const body = col.querySelector(':scope > .think-content[data-live-think]');
   if (body) body.textContent = text;
 }
+// 3b：「同一个人」的判定。没有 ctx.sameSender 时等价于改动前那句 `a.role === b.role`，
+// 主聊天/副聊天一个像素都不受影响；一页里坐着两个人（朋友×然竣）时再由 ctx 比说话人，
+// 免得然竣的气泡被并进朋友那一串、头像和名字一起丢掉。
+function sameSenderPair(prevMsg, msg, ctx) {
+  if (!prevMsg || !msg || prevMsg.role !== msg.role) return false;
+  if (ctx && typeof ctx.sameSender === 'function') return !!ctx.sameSender(prevMsg, msg);
+  return true;
+}
 function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
   // dataset.sig：这一行是按哪份内容画出来的指纹。尾部增量重画（repaintTail）靠它判断
   // "这一行还是原来那份内容吗"，从而只重画真正变了的行。见 msgSig 的注释。
   if (msg.role === 'notice') {
     const row = document.createElement('div'); row.className = 'msg-notice'; row.dataset.msgId = msg.id; row.textContent = msg.text;
     row.dataset.sig = msgSig(msg);
-    if (ctx) attachLongPress(row, msg, ctx); return row;
+    if (ctx && !ctx.noLongPress) attachLongPress(row, msg, ctx); return row;
   }
   if (msg.role === 'wake_session') {
     const wrow = buildWakeSessionCard(msg, ctx); // ctx 别丢：丢了就永远拿不到多选态，勾选框/长按全没有
@@ -6466,7 +6609,7 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
     }
     row.appendChild(document.createTextNode(msg.text || ''));
     row.dataset.sig = msgSig(msg);
-    if (ctx) attachLongPress(row, msg, ctx);
+    if (ctx && !ctx.noLongPress) attachLongPress(row, msg, ctx);
     return row;
   }
   const row = document.createElement('div');
@@ -6478,7 +6621,7 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
   const isFirstInRun = !prevMsg || prevMsg.role !== msg.role;
   const defersHeaderToNext = isFirstInRun && isThinkingOnlyMsg(msg) && !!nextMsg && nextMsg.role === msg.role && !shouldShowTimeDivider(msg, nextMsg);
   const inheritsHeaderFromPrev = !!prevMsg && prevMsg.role === msg.role && isThinkingOnlyMsg(prevMsg) && !!prevWasFirstInRun;
-  const isSameSender = defersHeaderToNext || (!!prevMsg && prevMsg.role === msg.role && !inheritsHeaderFromPrev);
+  const isSameSender = defersHeaderToNext || (!!prevMsg && sameSenderPair(prevMsg, msg, ctx) && !inheritsHeaderFromPrev);
   if (isSameSender) row.classList.add('same-sender');
   // 中间被 thinking 气泡隔开的这一上一下（不含"第一条转移头像"那种特殊情况），
   // 间距单独用 CSS 缩到 0
@@ -6489,15 +6632,20 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
   const isMultiSelectable = ctx === mainCtx;
   if (isMultiSelectable && msg.role === 'ai') row.appendChild(buildSelectCb(msg));
 
+  // 3b：朋友页 / 朋友×然竣页的「谁说的、叫什么、什么头像、站哪边」全部走 ctx.speakerMeta，
+  // 取名只发生在 confidantSpeakerMeta 这一处（将来群聊加频道也只改它）。
+  // 主聊天/副聊天没有这个钩子，msgMeta 恒为 null，下面每一处都退回改动前的写法。
+  const msgMeta = (ctx && typeof ctx.speakerMeta === 'function') ? ctx.speakerMeta(msg) : null;
+  if (msgMeta && msgMeta.side === 'right' && msg.role !== 'user') row.classList.add('side-right');
   let nameLine = null;
   const col = document.createElement('div'); col.className = 'msg-col';
   if (msg.role !== 'user') {
-    const avatarEl = buildAiAvatarEl();
+    const avatarEl = buildAiAvatarEl(msgMeta && msgMeta.avatarText);
     if (isSameSender) avatarEl.classList.add('spacer');
     row.appendChild(avatarEl);
     if (!isSameSender) {
       nameLine = document.createElement('div'); nameLine.className = 'msg-name-line';
-      const nameEl = document.createElement('span'); nameEl.className = 'msg-ai-name'; nameEl.textContent = appName;
+      const nameEl = document.createElement('span'); nameEl.className = 'msg-ai-name'; nameEl.textContent = (msgMeta && msgMeta.name) || appName;
       const thinkEl = document.createElement('span'); thinkEl.className = 'gen-thinking';
       thinkEl.innerHTML = ICONS.cloud + '<span>-thinking-</span>';
       nameLine.appendChild(nameEl); nameLine.appendChild(thinkEl);
@@ -6589,7 +6737,7 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
   if (!selectMode && msg.role !== 'user' && msg.versions && msg.versions.length > 1) wrap.appendChild(buildVersionSwitcher(msg, ctx));
   // 时间只在"这个人连续发的最后一条"上显示——和 next 同一发送方、且中间没有时间分隔线的话，
   // 说明还在同一串连续消息里，时间戳交给这一串的最后一条负责
-  const isLastInRun = !nextMsg || nextMsg.role !== msg.role || shouldShowTimeDivider(msg, nextMsg);
+  const isLastInRun = !nextMsg || !sameSenderPair(msg, nextMsg, ctx) || shouldShowTimeDivider(msg, nextMsg);
   if (isLastInRun) {
     const timeEl = document.createElement('div'); timeEl.className = 'msg-time'; timeEl.textContent = msg.time; wrap.appendChild(timeEl);
   }
@@ -6597,7 +6745,7 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
   if (isMultiSelectable && msg.role === 'user') row.appendChild(buildSelectCb(msg));
   // 长按菜单照旧只挂在不进多选态的行上（多选态里长按没有意义，且 openMsgMenu 里另有一道 selectMode 保护）。
   // 多选态的整行点击走 chatScroll 上的一个委托监听器（见 setupSelectDelegation），不在行上逐行注册。
-  if (ctx && !(isMultiSelectable && selectMode)) attachLongPress(wrap, msg, ctx);
+  if (ctx && !ctx.noLongPress && !(isMultiSelectable && selectMode)) attachLongPress(wrap, msg, ctx);
   row.dataset.sig = msgSig(msg);
   return row;
 }
@@ -7065,7 +7213,9 @@ document.getElementById('emojiClearBtn').addEventListener('click', () => {
 胶囊 / 侧边栏 / 页面切换
 ============================================================ */
 const pageCapsule = document.getElementById('pageCapsule');
-const pageTitles  = { chat: localStorage.getItem(LS_NICKNAME) || '然竣', diary:'日记', log:'记忆管理', space:'Space', subchat:'副聊天', vocab:'背单词', kaleidoscope:'万花筒' };
+const pageTitles  = { chat: localStorage.getItem(LS_NICKNAME) || '然竣', diary:'日记', log:'记忆管理', space:'Space', subchat:'副聊天', vocab:'背单词', kaleidoscope:'万花筒',
+  // 3b：这两项的文字由 refreshConfidantNavNames() 按 appName / 朋友名实时更新
+  friend:'朋友', friendyori:'朋友×朋友' };
 pageCapsule.textContent = pageTitles.chat;
 const nicknameOverlay = document.getElementById('nicknameOverlay');
 const nicknameInput = document.getElementById('nicknameInput');
@@ -7150,14 +7300,18 @@ function switchPage(pageName) {
   document.querySelectorAll('.side-nav-item[data-nav]').forEach(i => i.classList.remove('active'));
   const activeNavKey = isSubchat ? 'chat' : pageName;
   const navItem = document.querySelector(`.side-nav-item[data-nav="${activeNavKey}"]`); if (navItem) navItem.classList.add('active');
+  // —— 谈心朋友 3b：两页的数据都只在内存，切走就停轮询（回来时 enterXxx 会先拉一次）——
+  if (pageName !== 'friend') confidantPollStop('friend');
+  if (pageName !== 'friendyori') confidantPollStop('friendyori');
   if (isSubchat) { const sc = subChats.find(s => s.id === currentSubChatId); pageCapsule.textContent = sc ? sc.name : '副聊天'; renderSubChatMessages(); }
   else if (pageName === 'chat') { pageCapsule.textContent = pageTitles.chat; }
   else { pageCapsule.textContent = pageTitles[pageName]; }
-  document.getElementById('avatarBtn').style.display       = (isChat || isSubchat) ? 'flex' : 'none';
+  document.getElementById('avatarBtn').style.display       = (isChat || isSubchat || pageName === 'friend') ? 'flex' : 'none';
   document.getElementById('composerStack').style.display    = isChat ? 'flex' : 'none';
   document.getElementById('subComposerStack').style.display = isSubchat ? 'flex' : 'none';
   document.getElementById('inputBar').style.display        = isChat ? 'flex' : 'none';
   document.getElementById('subchatInputBar').style.display = isSubchat ? 'flex' : 'none';
+  document.getElementById('friendComposerStack').style.display = (pageName === 'friend') ? 'flex' : 'none';
   document.getElementById('attachPreview').style.display   = isChat ? '' : 'none';
   document.getElementById('quoteBar').style.display        = isChat ? '' : 'none';
   document.getElementById('subAttachPreview').style.display = isSubchat ? '' : 'none';
@@ -7169,11 +7323,15 @@ function switchPage(pageName) {
   if (pageName === 'space') { refreshTokenEstimate(); renderCacheUsage(); renderTurnTimings(); loadChatSettings(); loadOmbreModelConfig(); }
   if (pageName === 'vocab') { vocabOnEnterPage(); }
   if (pageName === 'kaleidoscope') { kldOnEnter(); }
+  // —— 谈心朋友 3b：进页才拉数据 / 开轮询（函数内部自己判断锁与配置）——
+  if (pageName === 'friend') { enterFriendPage(); }
+  else if (pageName === 'friendyori') { enterFriendYoriPage(); }
   chatWaitOnActivePage();
   rpBarOnActivePage();
 }
 document.querySelectorAll('.side-nav-item[data-nav]').forEach(item => {
-  if (item.dataset.nav === 'diary' || item.dataset.nav === 'space' || item.dataset.nav === 'vocab' || item.dataset.nav === 'kaleidoscope') {
+  if (item.dataset.nav === 'diary' || item.dataset.nav === 'space' || item.dataset.nav === 'vocab' || item.dataset.nav === 'kaleidoscope'
+      || item.dataset.nav === 'friend' || item.dataset.nav === 'friendyori') {
     item.addEventListener('click', () => { switchPage(item.dataset.nav); closeSidebar(); });
   }
 });
@@ -7183,6 +7341,15 @@ document.querySelectorAll('.side-nav-item[data-nav]').forEach(item => {
 ============================================================ */
 document.getElementById('avatarBtn').addEventListener('click', (e) => {
   if (currentPage === 'subchat') { openPresetPanel(); return; }
+  // 3b：朋友页的头像钮 = 朋友的记忆 / 朋友的设定（照主聊天那套浮动菜单）
+  if (currentPage === 'friend') {
+    const rect = e.currentTarget.getBoundingClientRect();
+    openFloatingMenu([
+      { label: '朋友的记忆', onClick: () => openConfidantMemory() },
+      { label: '朋友的设定', onClick: () => openConfidantSettingsView() }
+    ], rect.right - 170, rect.bottom + 8);
+    return;
+  }
   if (currentPage === 'chat') {
     const rect = e.currentTarget.getBoundingClientRect();
     openFloatingMenu([
@@ -9685,6 +9852,719 @@ function renderChecklistChrome() {
   }
   set('rc-barcode-serial', `${String(y).slice(2)} ${m} ${day} ${dayNum}`);
 }
+
+/* ============================================================
+   谈心朋友 3b：朋友页 / 朋友×然竣（只读，默认上锁）/ 朋友的记忆
+   ------------------------------------------------------------
+   红线（与任务书一致）：
+   · 这条线的数据只活在内存，事实来源是后端 /chat-main/confidant/*；
+     绝不碰 messages / presets / appPersona / appName / appUsername，
+     也不调 persistMessages / persistSubChats / scheduleChatSync /
+     flushChatSync / supabaseChats。
+   · 解锁 token 只进 sessionStorage（关页面即失效），绝不进 localStorage。
+   · 密钥 / 口令 / token 不进 toast、console、DOM 文本。
+   ============================================================ */
+const CONFIDANT_THREAD_LIMIT = 200;        // 后端 readChannelRecent 的上限
+const CONFIDANT_NOTE_MAX_CHARS = 500;      // 后端 LIMITS.noteChars
+const CONFIDANT_NOTE_MAX_COUNT = 150;      // 后端 LIMITS.liveNotes
+const CONFIDANT_FRIEND_POLL_MS = 4000;
+const CONFIDANT_FRIEND_POLL_PENDING_MS = 2000;
+const CONFIDANT_FRIENDYORI_POLL_MS = 8000;
+const CONFIDANT_POLL_SLOW_MS = 15000;
+const CONFIDANT_POLL_FAIL_TOAST_AT = 5;
+const CONFIDANT_UNLOCK_SS_KEY = 'nest_confidant_unlock';
+const CONFIDANT_FRIEND_AVATAR_DEFAULT = '🌱';
+
+const friendState = {
+  configured: null, statusAt: 0,
+  rows: [], lastId: null, waiting: false,
+  loaded: false, loading: false, sending: false
+};
+const confidantYoriState = {
+  mode: 'lock', locked: true, unlocked: false,
+  hasPassword: null, rows: [], lastId: null,
+  loaded: false, loading: false
+};
+const confidantMemState = { notes: [], loaded: false, loading: false, editingId: null, saving: false };
+// 每页最多一根定时器；gen 用来作废「发请求期间被 stop 掉」的那一次
+const CONFIDANT_POLL = {
+  friend:     { timer: null, gen: 0, fails: 0, warned: false },
+  friendyori: { timer: null, gen: 0, fails: 0, warned: false }
+};
+
+/* ------------------------------------------------------------
+   说话人取名：**唯一一处**。名字 / 头像 / 站哪边 / 是什么角色全从这儿出。
+   channel 现在只有 ao / yori 两种私聊；以后做群聊，往这里加一个分支就行，
+   别把名字散到渲染函数里。
+   ------------------------------------------------------------ */
+function confidantFriendAvatarText() {
+  const n = String(confidantDisplayName() || '').trim();
+  return n ? [...n][0] : CONFIDANT_FRIEND_AVATAR_DEFAULT;
+}
+function confidantChannelLabel(channel) {
+  if (channel === 'ao') return `私聊·${appUsername || 'ao'}`;
+  if (channel === 'yori') return `私聊·${appName || '然竣'}`;
+  return String(channel || '');
+}
+function confidantSpeakerMeta(channel, speaker) {
+  const s = String(speaker || '');
+  if (s === 'ao') return { role: 'user', name: appUsername || 'ao', avatarText: null, side: 'right' };
+  // 然竣：真头像（LS_AVATAR / 🐾），站右边——这页 ao 是旁观者
+  if (s === 'yori') return { role: 'ai', name: appName || '然竣', avatarText: null, side: 'right' };
+  // 'friend' 以及以后可能出现的新成员，都按朋友这一侧画
+  return { role: 'ai', name: confidantDisplayName(), avatarText: confidantFriendAvatarText(), side: 'left' };
+}
+function confidantRowToMsg(row) {
+  const ch = (row && row.channel) || 'ao';
+  const meta = confidantSpeakerMeta(ch, row && row.speaker);
+  const ms = Date.parse((row && row.at) || '');
+  const at = Number.isFinite(ms) ? ms : Date.now();
+  const d = new Date(at);
+  const time = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const msg = {
+    id: (row && row.id) || ('cf_' + Math.random().toString(36).slice(2)),
+    role: meta.role, text: String((row && row.text) || ''),
+    time, createdAt: at, cfChannel: ch, cfSpeaker: (row && row.speaker) || ''
+  };
+  // 朋友没回成的那条：后端写 error:true。画成居中小字（复用 notice 行），**不是**气泡。
+  if (row && row.error) msg.role = 'notice';
+  return msg;
+}
+
+/* ------------------------------------------------------------ 请求（沿用主聊天的 Bearer） */
+function confidantSessionStore() {
+  try { return (typeof sessionStorage === 'undefined') ? null : sessionStorage; } catch (e) { return null; }
+}
+function loadConfidantUnlockToken() {
+  const ss = confidantSessionStore();
+  if (!ss) return null;
+  try {
+    const raw = ss.getItem(CONFIDANT_UNLOCK_SS_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (!o || typeof o.token !== 'string' || !o.token) return null;
+    const exp = o.expires_at ? Date.parse(o.expires_at) : NaN;
+    if (Number.isFinite(exp) && exp <= Date.now()) { ss.removeItem(CONFIDANT_UNLOCK_SS_KEY); return null; }
+    return o.token;
+  } catch (e) { return null; }
+}
+function saveConfidantUnlockToken(token, expiresAt) {
+  const ss = confidantSessionStore();
+  if (!ss || !token) return;
+  try { ss.setItem(CONFIDANT_UNLOCK_SS_KEY, JSON.stringify({ token: String(token), expires_at: expiresAt || '' })); } catch (e) {}
+}
+function clearConfidantUnlockToken() {
+  const ss = confidantSessionStore();
+  if (ss) { try { ss.removeItem(CONFIDANT_UNLOCK_SS_KEY); } catch (e) {} }
+  confidantYoriState.unlocked = false;
+}
+// 统一出口：带 Bearer + （有 token 时）X-Confidant-Unlock；网络错误往上抛，由调用方决定静默重试
+async function confidantRequest(path, opts) {
+  const cfg = getConfig();
+  const headers = chatMainHeaders(cfg);
+  const tok = loadConfidantUnlockToken();
+  if (tok) headers['X-Confidant-Unlock'] = tok;
+  const init = Object.assign({ method: 'GET' }, opts || {});
+  init.headers = headers;
+  // 没填密钥就别白发一趟（后端只会回 401）
+  if (!cfg.chatServiceKey) return { status: 401, ok: false, body: null };
+  const res = await fetch(chatMainUrl(path), init);
+  let body = null;
+  try { body = await res.json(); } catch (e) { body = null; }
+  return { status: (res && res.status) || 0, ok: !!(res && res.ok), body: body };
+}
+
+/* ------------------------------------------------------------ 侧栏 / 标题 / 输入框提示 */
+function refreshConfidantNavNames() {
+  // 启动极早期被叫到时静默跳过：绝不能因为侧栏两个名字把整个初始化带崩。
+  try {
+    const name = confidantDisplayName();
+    const yoriName = appName || '然竣';
+    pageTitles.friend = name;
+    pageTitles.friendyori = `${yoriName}×${name}`;
+    const navF = document.getElementById('sideNavFriend');
+    if (navF) navF.textContent = name;
+    const navY = document.getElementById('sideNavFriendYori');
+    if (navY) navY.textContent = (confidantYoriState.unlocked && !confidantYoriState.locked ? '🔓 ' : '🔒 ') + `${yoriName}×${name}`;
+    const input = document.getElementById('friendTextInput');
+    if (input) input.placeholder = `跟${name}说点什么…`;
+    if (currentPage === 'friend') pageCapsule.textContent = pageTitles.friend;
+    else if (currentPage === 'friendyori') pageCapsule.textContent = pageTitles.friendyori;
+    if (currentPage === 'friendyori' && confidantYoriState.mode === 'thread') renderFriendYoriNote();
+  } catch (e) {}
+}
+
+/* ------------------------------------------------------------ 朋友页 */
+function friendNearBottom(box) {
+  if (!box) return true;
+  const gap = (box.scrollHeight || 0) - (box.scrollTop || 0) - (box.clientHeight || 0);
+  return gap < 120;
+}
+function buildFriendWaitRow() {
+  // 临时一行，不进数据、不落盘：用副聊天那颗等球的样子，收在 .friend-wait-row 里
+  //（**不**复活已退役的 #chatWaitLayer）。
+  const row = document.createElement('div'); row.className = 'friend-wait-row';
+  const bar = document.createElement('div'); bar.className = 'chat-wait';
+  const dots = document.createElement('span'); dots.className = 'chat-wait-dots';
+  for (let i = 0; i < 3; i++) dots.appendChild(document.createElement('i'));
+  const label = document.createElement('span'); label.className = 'chat-wait-label';
+  label.textContent = confidantDisplayName() + '正在回应';
+  bar.appendChild(dots); bar.appendChild(label);
+  row.appendChild(bar);
+  return row;
+}
+const friendCtx = {
+  getArray: () => friendState.rows,
+  persist: () => {},                       // 数据只活在内存（服务器是真源），这里什么都不写
+  renderAll: () => renderFriendThread(),
+  callAPI: () => {},
+  container: document.getElementById('friendScroll'),
+  pageId: 'page-friend',
+  // 朋友页不支持长按菜单（撤回/引用/多选/重新生成全会操作主聊天那份数据）
+  noLongPress: true,
+  sameSender: (a, b) => (a.cfSpeaker || '') === (b.cfSpeaker || ''),
+  speakerMeta: (msg) => confidantSpeakerMeta((msg && msg.cfChannel) || 'ao', msg && msg.cfSpeaker)
+};
+function renderFriendThread() {
+  const box = document.getElementById('friendScroll');
+  const page = document.getElementById('page-friend');
+  if (!box) return;
+  const following = friendNearBottom(box);
+  renderMessageWindow(box, page, friendState.rows, friendCtx, 0, null);
+  if (friendState.waiting) box.appendChild(buildFriendWaitRow());
+  if (following) requestAnimationFrame(() => { try { box.scrollTop = box.scrollHeight; } catch (e) {} });
+}
+function syncFriendComposer() {
+  const notConfigured = friendState.configured === false;
+  const stack = document.getElementById('friendComposerStack');
+  if (stack) stack.style.display = (currentPage === 'friend' && !notConfigured) ? 'flex' : 'none';
+  const empty = document.getElementById('friendEmpty');
+  if (empty) {
+    empty.textContent = notConfigured ? '还没有接好线——去『设定→朋友』填好模型、地址和密钥' : '';
+    empty.style.display = (notConfigured && currentPage === 'friend') ? 'flex' : 'none';
+  }
+}
+function updateFriendSendBtn() {
+  const btn = document.getElementById('friendSendBtn');
+  const input = document.getElementById('friendTextInput');
+  if (!btn || !input) return;
+  const can = String(input.value || '').trim().length > 0 && !friendState.sending;
+  btn.classList.toggle('can-send', can);
+  btn.disabled = !can;
+}
+async function refreshConfidantStatus(force) {
+  const now = Date.now();
+  if (!force && now - (friendState.statusAt || 0) < 3000) return;
+  friendState.statusAt = now;
+  let r;
+  try { r = await confidantRequest('/confidant/status'); } catch (e) { return; }
+  if (!r.ok || !r.body) return;
+  friendState.configured = !!r.body.configured;
+  const y = r.body.yori_channel || {};
+  confidantYoriState.hasPassword = !!y.has_password;
+  syncFriendComposer();
+  if (currentPage === 'friendyori' && confidantYoriState.mode === 'lock') showFriendYoriLock();
+}
+function applyFriendRows(rows, replace) {
+  const have = new Set(replace ? [] : friendState.rows.map(m => m.id));
+  if (replace) friendState.rows = [];
+  (rows || []).forEach(r => {
+    if (!r || !r.id || have.has(r.id)) return;
+    have.add(r.id);
+    friendState.rows.push(confidantRowToMsg(r));
+    friendState.lastId = r.id;
+  });
+  renderFriendThread();
+}
+async function loadFriendThreadFirst() {
+  if (friendState.loading) return;
+  friendState.loading = true;
+  try {
+    const r = await confidantRequest('/confidant/thread?channel=ao&limit=' + CONFIDANT_THREAD_LIMIT);
+    if (!r.ok || !r.body || !Array.isArray(r.body.data)) return;
+    friendState.loaded = true;
+    friendState.waiting = !!r.body.pending;
+    applyFriendRows(r.body.data, true);
+  } catch (e) { /* 网络抖动：下一次轮询或回前台再拉 */ }
+  finally { friendState.loading = false; }
+}
+async function sendFriendMessage() {
+  if (friendState.sending) return;
+  const input = document.getElementById('friendTextInput');
+  if (!input) return;
+  const text = String(input.value || '').trim();
+  if (!text) return;
+  if (friendState.configured === false) { showToast('朋友还没接好线——先去『设定→朋友』填好', 3000); return; }
+  friendState.sending = true; updateFriendSendBtn();
+  try {
+    const r = await confidantRequest('/confidant/send', { method: 'POST', body: JSON.stringify({ text }) });
+    if (!r.ok || !r.body || !r.body.id) {
+      const b = r.body || {};
+      if (b.configured === false) { friendState.configured = false; syncFriendComposer(); renderFriendThread(); }
+      showToast(String(b.error || '没发出去，等会儿再试').slice(0, 40), 3000);
+      return;
+    }
+    input.value = ''; input.style.height = 'auto';
+    // 本地立刻追加 ao 这一条（用后端返回的 id），随后显示「正在回应」的等待态
+    const at = Date.now();
+    const d = new Date(at);
+    friendState.rows.push({
+      id: r.body.id, role: 'user', text,
+      time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'),
+      createdAt: at, cfChannel: 'ao', cfSpeaker: 'ao'
+    });
+    friendState.lastId = r.body.id;
+    friendState.waiting = true;
+    renderFriendThread();
+    confidantPollStart('friend');   // 有消息在等回复 → 立刻切到 2 秒节奏
+  } catch (e) {
+    showToast('没发出去，等会儿再试', 3000);
+  } finally {
+    friendState.sending = false; updateFriendSendBtn();
+  }
+}
+function enterFriendPage() {
+  refreshConfidantStatus(false);
+  syncFriendComposer();
+  if (!friendState.loaded && !friendState.loading) loadFriendThreadFirst();
+  else renderFriendThread();
+  confidantPollStart('friend');
+}
+
+/* ------------------------------------------------------------ 朋友×然竣（只读，默认上锁） */
+function renderFriendYoriNote() {
+  const note = document.getElementById('friendYoriNote');
+  if (!note) return;
+  note.textContent = `你正在查看${appName || '然竣'}和${confidantDisplayName()}的私聊（只读）`;
+  note.style.display = (confidantYoriState.mode === 'thread') ? 'block' : 'none';
+}
+function showFriendYoriLock() {
+  confidantYoriState.locked = true;
+  confidantYoriState.mode = 'lock';
+  const note = document.getElementById('friendYoriNote');
+  const box = document.getElementById('friendYoriScroll');
+  if (note) note.style.display = 'none';
+  if (box) box.style.display = 'none';
+  const txt = document.getElementById('friendYoriLockText');
+  if (txt) txt.textContent = `这是${appName || '然竣'}和${confidantDisplayName()}的私聊，只有${appName || '然竣'}能看。`;
+  const hint = document.getElementById('friendYoriLockHint');
+  if (hint) {
+    // 只有「后端明确说没有口令」时才多这一行；有口令就一个字都不多嘴。
+    const noPass = confidantYoriState.hasPassword === false;
+    hint.textContent = noPass ? `${appName || '然竣'}还没有给你口令，也没有开放。` : '';
+    hint.style.display = noPass ? 'block' : 'none';
+  }
+  const lock = document.getElementById('friendYoriLock');
+  if (lock) lock.style.display = 'flex';
+  refreshConfidantNavNames();
+}
+function showFriendYoriThread() {
+  confidantYoriState.locked = false;
+  confidantYoriState.mode = 'thread';
+  const lock = document.getElementById('friendYoriLock');
+  const box = document.getElementById('friendYoriScroll');
+  if (lock) lock.style.display = 'none';
+  if (box) box.style.display = 'block';
+  renderFriendYoriNote();
+  refreshConfidantNavNames();
+}
+const friendYoriCtx = {
+  getArray: () => confidantYoriState.rows,
+  persist: () => {},
+  renderAll: () => renderFriendYoriThread(),
+  callAPI: () => {},
+  container: document.getElementById('friendYoriScroll'),
+  pageId: 'page-friendyori',
+  noLongPress: true,
+  sameSender: (a, b) => (a.cfSpeaker || '') === (b.cfSpeaker || ''),
+  speakerMeta: (msg) => confidantSpeakerMeta((msg && msg.cfChannel) || 'yori', msg && msg.cfSpeaker)
+};
+function renderFriendYoriThread() {
+  const box = document.getElementById('friendYoriScroll');
+  const page = document.getElementById('page-friendyori');
+  if (!box) return;
+  const following = friendNearBottom(box);
+  renderMessageWindow(box, page, confidantYoriState.rows, friendYoriCtx, 0, null);
+  if (following) requestAnimationFrame(() => { try { box.scrollTop = box.scrollHeight; } catch (e) {} });
+}
+function applyFriendYoriRows(rows, replace) {
+  const have = new Set(replace ? [] : confidantYoriState.rows.map(m => m.id));
+  if (replace) confidantYoriState.rows = [];
+  (rows || []).forEach(r => {
+    if (!r || !r.id || have.has(r.id)) return;
+    have.add(r.id);
+    confidantYoriState.rows.push(confidantRowToMsg(r));
+    confidantYoriState.lastId = r.id;
+  });
+  renderFriendYoriThread();
+}
+function handleFriendYoriLocked() {
+  // 任何一次 403 {locked:true}：清 token、回锁屏、停轮询、把已经渲染出来的内容一起撤掉
+  //（然竣可能随时收回开放或改口令，不能留着旧内容继续显示）。
+  clearConfidantUnlockToken();
+  confidantYoriState.loaded = false;
+  confidantYoriState.rows = [];
+  confidantYoriState.lastId = null;
+  confidantPollStop('friendyori');
+  showFriendYoriLock();
+}
+async function loadFriendYoriThread(replace) {
+  if (confidantYoriState.loading) return;
+  confidantYoriState.loading = true;
+  try {
+    const q = (!replace && confidantYoriState.lastId)
+      ? '/confidant/thread?channel=yori&since=' + encodeURIComponent(confidantYoriState.lastId)
+      : '/confidant/thread?channel=yori&limit=' + CONFIDANT_THREAD_LIMIT;
+    const r = await confidantRequest(q);
+    if (r.status === 403) { handleFriendYoriLocked(); return; }
+    if (!r.ok || !r.body || !Array.isArray(r.body.data)) {
+      if (confidantYoriState.mode !== 'thread') showFriendYoriLock();
+      return;
+    }
+    confidantYoriState.unlocked = true;
+    confidantYoriState.loaded = true;
+    applyFriendYoriRows(r.body.data, replace);
+    showFriendYoriThread();
+  } catch (e) {
+    if (confidantYoriState.mode !== 'thread') showFriendYoriLock();
+  } finally {
+    confidantYoriState.loading = false;
+  }
+}
+function enterFriendYoriPage() {
+  refreshConfidantStatus(false);
+  if (confidantYoriState.mode === 'thread' && confidantYoriState.loaded) {
+    renderFriendYoriThread(); showFriendYoriThread(); loadFriendYoriThread(false);
+  } else {
+    showFriendYoriLock();           // 默认就是锁屏，先摆出来，别让人看空屏
+    loadFriendYoriThread(true);
+  }
+  confidantPollStart('friendyori');
+}
+async function submitFriendYoriUnlock() {
+  const input = document.getElementById('friendYoriPass');
+  const btn = document.getElementById('friendYoriUnlockBtn');
+  if (!input || !btn) return;
+  const pass = String(input.value || '');
+  if (!pass) return;
+  btn.disabled = true;
+  try {
+    const r = await confidantRequest('/confidant/unlock', { method: 'POST', body: JSON.stringify({ passphrase: pass }) });
+    if (r.ok && r.body && r.body.token) {
+      saveConfidantUnlockToken(r.body.token, r.body.expires_at);
+      input.value = '';
+      confidantYoriState.hasPassword = true;
+      await loadFriendYoriThread(true);     // 马上重拉
+      if (confidantYoriState.mode === 'thread') confidantPollStart('friendyori');
+      return;
+    }
+    // 429 单独一句；其余（含「没设口令」和「口令错」）**同一句**，不泄露到底有没有口令
+    if (r.status === 429) showToast('尝试太多次了，过一会儿再试', 3000);
+    else showToast('口令不对', 2500);
+  } catch (e) {
+    showToast('口令不对', 2500);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ------------------------------------------------------------ 轮询（每页最多一根定时器） */
+function confidantPollShouldRun(page) {
+  if (currentPage !== page) return false;
+  if (typeof document === 'undefined' || !document) return false;
+  if (document.visibilityState === 'hidden' || document.hidden === true) return false;
+  return true;
+}
+function confidantPollInterval(page) {
+  const st = CONFIDANT_POLL[page];
+  if (st && st.fails >= CONFIDANT_POLL_FAIL_TOAST_AT) return CONFIDANT_POLL_SLOW_MS;
+  if (page === 'friend') return friendState.waiting ? CONFIDANT_FRIEND_POLL_PENDING_MS : CONFIDANT_FRIEND_POLL_MS;
+  return CONFIDANT_FRIENDYORI_POLL_MS;
+}
+function confidantPollStop(page) {
+  const st = CONFIDANT_POLL[page];
+  if (!st) return;
+  st.gen += 1;                     // 让正在飞的那一次作废，绝不再续下一根
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+}
+function confidantPollStopAll() { confidantPollStop('friend'); confidantPollStop('friendyori'); }
+function confidantPollStart(page) {
+  const st = CONFIDANT_POLL[page];
+  if (!st) return;
+  st.gen += 1;
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  if (!confidantPollShouldRun(page)) return;
+  const g = st.gen;
+  st.timer = setTimeout(() => { st.timer = null; confidantPollRun(page, g); }, confidantPollInterval(page));
+}
+async function confidantPollFriendOnce() {
+  if (friendState.configured === false) return 'stop';
+  const q = friendState.lastId
+    ? '/confidant/thread?channel=ao&since=' + encodeURIComponent(friendState.lastId)
+    : '/confidant/thread?channel=ao&limit=' + CONFIDANT_THREAD_LIMIT;
+  const r = await confidantRequest(q);
+  if (!r.ok || !r.body || !Array.isArray(r.body.data)) return 'fail';
+  friendState.loaded = true;
+  friendState.waiting = !!r.body.pending;
+  applyFriendRows(r.body.data, false);
+  return 'ok';
+}
+async function confidantPollYoriOnce() {
+  if (confidantYoriState.mode !== 'thread') return 'stop';
+  const q = confidantYoriState.lastId
+    ? '/confidant/thread?channel=yori&since=' + encodeURIComponent(confidantYoriState.lastId)
+    : '/confidant/thread?channel=yori&limit=' + CONFIDANT_THREAD_LIMIT;
+  const r = await confidantRequest(q);
+  if (r.status === 403) { handleFriendYoriLocked(); return 'stop'; }
+  if (!r.ok || !r.body || !Array.isArray(r.body.data)) return 'fail';
+  confidantYoriState.unlocked = true;
+  confidantYoriState.loaded = true;
+  applyFriendYoriRows(r.body.data, false);
+  return 'ok';
+}
+async function confidantPollRun(page, g) {
+  const st = CONFIDANT_POLL[page];
+  if (!st || st.gen !== g) return;
+  if (!confidantPollShouldRun(page)) return;      // 切走 / 后台：不再续
+  let result = 'fail';
+  try {
+    if (page === 'friend') result = await confidantPollFriendOnce();
+    else result = await confidantPollYoriOnce();
+  } catch (e) {
+    result = 'fail';
+  }
+  if (!st || st.gen !== g || result === 'stop') return;   // 期间被 stop / 重新 start 过
+  if (!confidantPollShouldRun(page)) return;
+  if (result === 'ok') { st.fails = 0; st.warned = false; }
+  else {
+    st.fails += 1;
+    // 连续失败 5 次才开口一次（之后降到 15 秒），绝不每次失败都弹
+    if (st.fails >= CONFIDANT_POLL_FAIL_TOAST_AT && !st.warned) {
+      st.warned = true;
+      showToast('朋友的连接好像不太顺，慢一点再试', 3000);
+    }
+  }
+  if (st.timer) return;
+  st.timer = setTimeout(() => { st.timer = null; confidantPollRun(page, g); }, confidantPollInterval(page));
+}
+// 只绑一次：页面隐藏 → 全部停；回前台 → 当前在这两页就先拉一次再续
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' || document.hidden === true) { confidantPollStopAll(); return; }
+  if (currentPage === 'friend') { loadFriendThreadFirst(); confidantPollStart('friend'); }
+  else if (currentPage === 'friendyori') { loadFriendYoriThread(false); confidantPollStart('friendyori'); }
+});
+
+/* ------------------------------------------------------------ 朋友的记忆管理 */
+function confidantNoteSourceLabel(note) {
+  const ch = note && note.source_channel;
+  if (ch === 'ao' || ch === 'yori') return '来自' + confidantChannelLabel(ch);
+  return '';
+}
+function confidantMemoryOverlayEl() { return document.getElementById('confidantMemoryOverlay'); }
+function openConfidantMemory() {
+  const ov = confidantMemoryOverlayEl();
+  if (!ov) return;
+  const title = document.getElementById('confidantMemoryTitle');
+  if (title) title.textContent = `${confidantDisplayName()}的记忆`;
+  closeConfidantMemEditor();
+  ov.classList.add('show');
+  refreshConfidantMemory();
+}
+function closeConfidantMemory() {
+  const ov = confidantMemoryOverlayEl();
+  if (ov) ov.classList.remove('show');
+  closeConfidantMemEditor();
+}
+function confidantMemRequest(method, payload) {
+  const opts = { method: method };
+  if (payload) opts.body = JSON.stringify(payload);
+  return confidantRequest('/confidant/memory', opts);
+}
+async function refreshConfidantMemory() {
+  if (confidantMemState.loading) return;
+  confidantMemState.loading = true;
+  try {
+    const r = await confidantMemRequest('GET');
+    if (r.ok && r.body && Array.isArray(r.body.data)) {
+      confidantMemState.notes = r.body.data;
+      confidantMemState.loaded = true;
+    } else {
+      showToast('记忆没读出来，等会儿再试', 2500);
+    }
+  } catch (e) {
+    showToast('记忆没读出来，等会儿再试', 2500);
+  } finally {
+    confidantMemState.loading = false;
+  }
+  renderConfidantMemory();
+}
+function buildConfidantMemRow(note) {
+  const row = document.createElement('div'); row.className = 'confidant-mem-item';
+  const text = document.createElement('div'); text.className = 'confidant-mem-text';
+  text.textContent = String(note.text || '');
+  text.addEventListener('click', () => text.classList.toggle('open'));
+  row.appendChild(text);
+
+  const meta = document.createElement('div'); meta.className = 'confidant-mem-meta';
+  const src = confidantNoteSourceLabel(note);
+  if (src) { const tag = document.createElement('span'); tag.className = 'confidant-mem-tag'; tag.textContent = src; meta.appendChild(tag); }
+
+  const actions = document.createElement('div'); actions.className = 'confidant-mem-actions';
+  const pin = document.createElement('button'); pin.type = 'button';
+  pin.className = 'confidant-mem-btn' + (note.pinned ? ' pinned' : '');
+  pin.textContent = '📌'; pin.title = note.pinned ? '取消置顶' : '置顶';
+  pin.dataset.memAct = 'pin';
+  pin.addEventListener('click', () => setConfidantNotePinned(note, !note.pinned));
+  const edit = document.createElement('button'); edit.type = 'button';
+  edit.className = 'confidant-mem-btn'; edit.textContent = '✎'; edit.title = '编辑'; edit.dataset.memAct = 'edit';
+  edit.addEventListener('click', () => openConfidantMemEditor(note));
+  const del = document.createElement('button'); del.type = 'button';
+  del.className = 'confidant-mem-btn'; del.textContent = '🗑'; del.title = '删除'; del.dataset.memAct = 'delete';
+  del.addEventListener('click', () => deleteConfidantNote(note));
+  actions.appendChild(pin); actions.appendChild(edit); actions.appendChild(del);
+  meta.appendChild(actions);
+  row.appendChild(meta);
+  return row;
+}
+function renderConfidantMemory() {
+  const listEl = document.getElementById('confidantMemList');
+  const emptyEl = document.getElementById('confidantMemEmpty');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  const notes = confidantMemState.notes || [];
+  notes.forEach(n => listEl.appendChild(buildConfidantMemRow(n)));
+  if (emptyEl) emptyEl.style.display = notes.length ? 'none' : 'block';
+  updateConfidantMemCounter();
+}
+function openConfidantMemEditor(note) {
+  confidantMemState.editingId = note ? note.id : null;
+  const box = document.getElementById('confidantMemEditor');
+  const ta = document.getElementById('confidantMemEditorText');
+  const title = document.getElementById('confidantMemEditorTitle');
+  if (title) title.textContent = note ? '编辑这条记忆' : '新增一条记忆';
+  if (ta) ta.value = note ? String(note.text || '') : '';
+  if (box) box.style.display = 'block';
+  updateConfidantMemCounter();
+  if (ta && ta.focus) ta.focus();
+}
+function closeConfidantMemEditor() {
+  confidantMemState.editingId = null;
+  const box = document.getElementById('confidantMemEditor');
+  const ta = document.getElementById('confidantMemEditorText');
+  if (ta) ta.value = '';
+  if (box) box.style.display = 'none';
+  updateConfidantMemCounter();
+}
+function updateConfidantMemCounter() {
+  const ta = document.getElementById('confidantMemEditorText');
+  const cnt = document.getElementById('confidantMemCounter');
+  const saveBtn = document.getElementById('confidantMemEditorSave');
+  if (!cnt) return;
+  const len = ta ? [...String(ta.value || '')].length : 0;
+  const full = !confidantMemState.editingId && (confidantMemState.notes || []).length >= CONFIDANT_NOTE_MAX_COUNT;
+  cnt.textContent = `${len}/${CONFIDANT_NOTE_MAX_CHARS}` + (full ? `（记忆本已满 ${CONFIDANT_NOTE_MAX_COUNT} 条）` : '');
+  cnt.classList.toggle('over', len > CONFIDANT_NOTE_MAX_CHARS);
+  if (saveBtn) {
+    // 字数是硬闸：超了就不让提交（后端也会拒，但别让人白点一次）
+    saveBtn.disabled = len === 0 || len > CONFIDANT_NOTE_MAX_CHARS || full || confidantMemState.saving;
+    saveBtn.style.opacity = saveBtn.disabled ? '0.4' : '';
+  }
+}
+async function saveConfidantMemEditor() {
+  if (confidantMemState.saving) return;
+  const ta = document.getElementById('confidantMemEditorText');
+  if (!ta) return;
+  const text = String(ta.value || '').trim();
+  const len = [...text].length;
+  if (!text) { showToast('内容不能是空的', 2000); return; }
+  if (len > CONFIDANT_NOTE_MAX_CHARS) { showToast(`这条太长了，最多 ${CONFIDANT_NOTE_MAX_CHARS} 字`, 2500); return; }
+  if (!confidantMemState.editingId && (confidantMemState.notes || []).length >= CONFIDANT_NOTE_MAX_COUNT) {
+    showToast(`记忆本已经满了（最多 ${CONFIDANT_NOTE_MAX_COUNT} 条）`, 2500); return;
+  }
+  const payload = confidantMemState.editingId
+    ? { op: 'update', id: confidantMemState.editingId, text }
+    : { op: 'create', text };
+  confidantMemState.saving = true;
+  updateConfidantMemCounter();
+  let ok = false; let errText = '没写成功';
+  try {
+    const r = await confidantMemRequest('POST', payload);
+    ok = !!(r.ok && r.body && r.body.ok);
+    if (!ok && r.body && r.body.error) errText = String(r.body.error);
+  } catch (e) { errText = '没写成功'; }
+  confidantMemState.saving = false;
+  if (!ok) { updateConfidantMemCounter(); showToast(errText.slice(0, 40), 2500); return; }
+  closeConfidantMemEditor();
+  await refreshConfidantMemory();
+}
+async function setConfidantNotePinned(note, pinned) {
+  let ok = false; let errText = '没改成功';
+  try {
+    const r = await confidantMemRequest('POST', { op: 'update', id: note.id, pinned: !!pinned });
+    ok = !!(r.ok && r.body && r.body.ok);
+    if (!ok && r.body && r.body.error) errText = String(r.body.error);
+  } catch (e) {}
+  if (!ok) { showToast(errText.slice(0, 40), 2500); return; }
+  await refreshConfidantMemory();
+}
+async function deleteConfidantNote(note) {
+  if (!confirm('删掉这条记忆？')) return;
+  let ok = false; let errText = '没删成功';
+  try {
+    const r = await confidantMemRequest('POST', { op: 'delete', id: note.id });
+    ok = !!(r.ok && r.body && r.body.ok);
+    if (!ok && r.body && r.body.error) errText = String(r.body.error);
+  } catch (e) {}
+  if (!ok) { showToast(errText.slice(0, 40), 2500); return; }
+  await refreshConfidantMemory();
+}
+// 设定弹层 → 朋友视图（3a 的弹层，这里只是打开并切到朋友那一栏，不改 3a 的逻辑）
+function openConfidantSettingsView() {
+  openSettingsPanel();
+  settingsObject = 'confidant';
+  if (!confidantPresets.length) seedConfidantPresetInMemory();
+  renderSettingsView();
+}
+
+/* ------------------------------------------------------------ 事件绑定（整个生命周期只绑这一次） */
+(function wireConfidantPages3b() {
+  const input = document.getElementById('friendTextInput');
+  const sendBtn = document.getElementById('friendSendBtn');
+  if (input) {
+    input.addEventListener('input', () => {
+      input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight || 0, 112) + 'px';
+      updateFriendSendBtn();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendFriendMessage(); }
+    });
+  }
+  if (sendBtn) sendBtn.addEventListener('click', () => sendFriendMessage());
+
+  const pass = document.getElementById('friendYoriPass');
+  const unlockBtn = document.getElementById('friendYoriUnlockBtn');
+  if (unlockBtn) unlockBtn.addEventListener('click', () => submitFriendYoriUnlock());
+  if (pass) pass.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitFriendYoriUnlock(); } });
+
+  const ov = confidantMemoryOverlayEl();
+  if (ov) ov.addEventListener('click', (e) => { if (e.target === ov) closeConfidantMemory(); });
+  const closeBtn = document.getElementById('confidantMemCloseBtn');
+  if (closeBtn) closeBtn.addEventListener('click', () => closeConfidantMemory());
+  const addBtn = document.getElementById('confidantMemAddBtn');
+  if (addBtn) addBtn.addEventListener('click', () => openConfidantMemEditor(null));
+  const cancelBtn = document.getElementById('confidantMemEditorCancel');
+  if (cancelBtn) cancelBtn.addEventListener('click', () => closeConfidantMemEditor());
+  const saveBtn = document.getElementById('confidantMemEditorSave');
+  if (saveBtn) saveBtn.addEventListener('click', () => saveConfidantMemEditor());
+  const memTa = document.getElementById('confidantMemEditorText');
+  if (memTa) memTa.addEventListener('input', () => updateConfidantMemCounter());
+
+  const manageBtn = document.getElementById('confidantManageMemoryBtn');
+  if (manageBtn) manageBtn.addEventListener('click', () => { closeSettingsPanel(); openConfidantMemory(); });
+
+  updateFriendSendBtn();
+  refreshConfidantNavNames();
+})();
 
 /* ============================================================
 初始化
