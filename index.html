@@ -543,6 +543,56 @@ position: relative;
 .html-embed-frame { display: block; width: 100%; border: none; background: #fff; min-height: 60px; max-height: 600px; }
 .msg-html-block { max-width: 100%; min-width: 0; }
 .msg-html-block .html-embed { margin: 0; border-radius: 10px; overflow: hidden; }
+
+/* ── Artifact 作品卡片（2026-12-01）────────────────────────── */
+.artifact-card {
+  margin: 6px 0 8px;
+  border: 1px solid rgba(0,0,0,0.10);
+  border-radius: 12px;
+  background: rgba(255,255,255,0.72);
+  overflow: hidden;
+  max-width: 100%;
+}
+.artifact-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px;
+}
+.artifact-icon { font-size: 18px; line-height: 1; flex: none; }
+.artifact-title {
+  font-weight: 600; font-size: 14px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0;
+}
+.artifact-meta {
+  font-size: 11px; opacity: 0.55; flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.artifact-body { padding: 0 12px 10px; display: flex; }
+.artifact-open {
+  border: 1px solid rgba(0,0,0,0.14);
+  background: rgba(0,0,0,0.03);
+  color: inherit; font: inherit; font-size: 13px;
+  padding: 5px 14px; border-radius: 8px; cursor: pointer;
+}
+.artifact-open:hover { background: rgba(0,0,0,0.06); }
+.artifact-open:active { transform: scale(0.98); }
+.artifact-stage { padding: 0 12px 12px; }
+.artifact-stage .html-embed { margin: 0; border-radius: 10px; border: 1px solid rgba(0,0,0,0.10); }
+/* 作品 iframe 可以比普通 ```html 代码块高一些——它是主角，不是插叙 */
+.artifact-stage .html-embed-frame { max-height: 72vh; }
+.artifact-versions {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 0 12px 10px;
+}
+.artifact-versions-label { font-size: 11px; opacity: 0.5; margin-right: 2px; }
+.artifact-ver-btn {
+  border: 1px solid rgba(0,0,0,0.12);
+  background: transparent; color: inherit; font: inherit; font-size: 11px;
+  padding: 2px 8px; border-radius: 6px; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.artifact-ver-btn.active { background: rgba(0,0,0,0.10); border-color: rgba(0,0,0,0.20); font-weight: 600; }
+.artifact-ver-btn:hover:not(.active) { background: rgba(0,0,0,0.05); }
 .msg-bubble a { overflow-wrap: anywhere; word-break: break-word; }
 .msg-bubble img { max-width: 100%; height: auto; }
 .msg-bubble table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
@@ -5873,6 +5923,190 @@ function isThinkingOnlyMsg(m) {
 function isHtmlOnlyMsg(m) {
   return !!(m && m.role !== 'user' && m.htmlBlock);
 }
+
+// ============================================================
+// Artifact（作品）卡片（2026-12-01）
+//
+// 后端 chatTurn.js 已经把 <artifact> 标签吃掉、内容存到 data-local/artifacts/，
+// 消息上只留元信息（identifier / title / type，**不含正文**）。
+// 为什么不在消息里带内容：一条 300 行 HTML 会永久占住上下文的缓存前缀，
+// 每次请求都要重算。所以这里按 identifier 现取，顺带一个好处——
+// Yori 改了作品，旧消息点开看到的也是最新版。
+//
+// 取内容必须带 Bearer（接口跟 /chat-main/* 同一套鉴权），而 iframe 无法带自定义头，
+// 所以只能用 fetch 拿 JSON 再塞 srcdoc，不能直接给 iframe 一个 src。
+// ============================================================
+
+// 同一个作品在同一次会话里只取一次；版本变了（后端 updatedAt 变）才重取
+const artifactCache = new Map();   // identifier -> { updatedAt, content, title, type, currentVersion }
+
+function artifactsOfMsg(msg) {
+  return (msg && Array.isArray(msg.artifacts)) ? msg.artifacts : [];
+}
+
+async function fetchArtifact(identifier, { force = false } = {}) {
+  const hit = artifactCache.get(identifier);
+  if (hit && !force) return hit;
+  const cfg = getConfig();
+  const res = await fetch(chatMainUrl('/artifact/' + encodeURIComponent(identifier)), {
+    method: 'GET', headers: chatMainHeaders(cfg),
+  });
+  if (!res.ok) throw new Error('取作品失败：HTTP ' + res.status);
+  const data = await res.json();
+  artifactCache.set(identifier, data);
+  return data;
+}
+
+// 版本回退后要把缓存清掉，否则界面还停在旧内容
+function invalidateArtifact(identifier) { artifactCache.delete(identifier); }
+
+function buildArtifactCard(msg) {
+  const list = artifactsOfMsg(msg);
+  const card = document.createElement('div');
+  card.className = 'artifact-card';
+  const first = list[0] || {};
+
+  const head = document.createElement('div');
+  head.className = 'artifact-head';
+  const icon = document.createElement('span');
+  icon.className = 'artifact-icon';
+  icon.textContent = first.type === 'image/svg+xml' ? '🖼' : (first.type === 'text/markdown' ? '📄' : '🎨');
+  const title = document.createElement('span');
+  title.className = 'artifact-title';
+  title.textContent = first.title || first.identifier || '作品';
+  const meta = document.createElement('span');
+  meta.className = 'artifact-meta';
+  head.appendChild(icon); head.appendChild(title); head.appendChild(meta);
+
+  const body = document.createElement('div');
+  body.className = 'artifact-body';
+  const openBtn = document.createElement('button');
+  openBtn.className = 'artifact-open';
+  openBtn.textContent = '打开';
+  body.appendChild(openBtn);
+
+  // 展开区（点开后才创建 iframe，省得每条消息都预加载一个 iframe）
+  const stage = document.createElement('div');
+  stage.className = 'artifact-stage';
+  stage.style.display = 'none';
+
+  let expanded = false;
+  let loaded = null;
+
+  async function ensureLoaded() {
+    if (!loaded) {
+      meta.textContent = '加载中…';
+      loaded = await fetchArtifact(first.identifier);
+      meta.textContent = 'v' + (loaded.currentVersion || 1) + ' · ' + (loaded.type || 'text/html');
+    }
+    return loaded;
+  }
+
+  openBtn.addEventListener('click', async () => {
+    if (expanded) {
+      expanded = false;
+      stage.style.display = 'none';
+      openBtn.textContent = '打开';
+      return;
+    }
+    try {
+      const data = await ensureLoaded();
+      if (!stage.firstChild) stage.appendChild(buildArtifactFrame(data));
+      stage.style.display = '';
+      expanded = true;
+      openBtn.textContent = '收起';
+    } catch (e) {
+      meta.textContent = '';
+      stage.textContent = '打开失败：' + (e.message || e);
+      stage.style.display = '';
+    }
+  });
+
+  // 版本回退：只在展开时显示
+  const verBar = document.createElement('div');
+  verBar.className = 'artifact-versions';
+  verBar.style.display = 'none';
+  openBtn.addEventListener('click', async () => {
+    if (!expanded) { verBar.style.display = 'none'; return; }
+    try {
+      const cfg = getConfig();
+      const res = await fetch(chatMainUrl('/artifact/' + encodeURIComponent(first.identifier) + '/versions'), {
+        method: 'GET', headers: chatMainHeaders(cfg),
+      });
+      if (!res.ok) return;
+      const v = await res.json();
+      renderVersionBar(verBar, first.identifier, v);
+      verBar.style.display = '';
+    } catch (_) { /* 版本条拿不到不影响看作品 */ }
+  });
+
+  card.appendChild(head);
+  card.appendChild(body);
+  card.appendChild(verBar);
+  card.appendChild(stage);
+
+  // 首屏就把版本号拉出来（不建 iframe，只是一个 GET）
+  ensureLoaded().catch(() => { meta.textContent = ''; });
+
+  return card;
+}
+
+function buildArtifactFrame(data) {
+  const wrap = document.createElement('div');
+  wrap.className = 'html-embed';
+  const id = 'he_' + (htmlEmbedSeq++);
+  const frame = document.createElement('iframe');
+  frame.className = 'html-embed-frame';
+  frame.setAttribute('sandbox', 'allow-scripts');   // 不给 allow-same-origin：里面拿不到主页面存储
+  frame.dataset.embedId = id;
+
+  let src = String(data.content || '');
+  if (data.type === 'image/svg+xml') {
+    // SVG 直接作为文档塞进去也能渲染
+    src = '<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;background:#fff">' + src + '</body></html>';
+  } else if (data.type === 'text/markdown') {
+    src = '<!doctype html><html><body style="font:16px/1.6 system-ui;padding:16px">'
+      + '<pre style="white-space:pre-wrap;margin:0">' + escapeCodeHtml(src) + '</pre></body></html>';
+  }
+
+  // 高度自适应：跟 ```html 代码块那套用同一个 postMessage 协议
+  const reportScript = '<script>new ResizeObserver(function(){parent.postMessage({__htmlEmbedId:"' + id + '",__htmlEmbedHeight:document.documentElement.scrollHeight},"*");}).observe(document.documentElement);<\/script>';
+  frame.srcdoc = src + reportScript;
+  wrap.appendChild(frame);
+  return wrap;
+}
+
+function renderVersionBar(bar, identifier, data) {
+  bar.innerHTML = '';
+  const versions = (data && data.versions) || [];
+  if (versions.length <= 1) return;
+  const label = document.createElement('span');
+  label.className = 'artifact-versions-label';
+  label.textContent = '版本';
+  bar.appendChild(label);
+  versions.forEach(v => {
+    const btn = document.createElement('button');
+    btn.className = 'artifact-ver-btn' + (v.version === data.currentVersion ? ' active' : '');
+    btn.textContent = 'v' + v.version;
+    btn.addEventListener('click', async () => {
+      if (v.version === data.currentVersion) return;
+      const cfg = getConfig();
+      try {
+        const res = await fetch(chatMainUrl('/artifact/' + encodeURIComponent(identifier) + '/revert'), {
+          method: 'POST', headers: chatMainHeaders(cfg), body: JSON.stringify({ version: v.version }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        invalidateArtifact(identifier);
+        // 整窗重画：让这张卡片重新取内容（简单可靠，作品卡片不多）
+        renderAllMessages();
+      } catch (e) {
+        alert('回退失败：' + (e.message || e));
+      }
+    });
+    bar.appendChild(btn);
+  });
+}
+
 // 一行的"内容指纹"：这一行是按哪份数据画出来的。尾部增量重画（repaintTail，见 appendMessage
 // 后面那段注释）拿它判断"这一行还是原来那份内容吗"，只重画真正变了的行，不再整窗 innerHTML=''。
 // 必须覆盖 buildMsgRow / buildWakeSessionCard / buildToolNoticeRow 会读到的**所有**字段——
@@ -5916,6 +6150,14 @@ function msgSig(msg) {
     p.push(tc.name || '', tc.isError ? 1 : 0, briefHash(tc.args), tc.result ? briefHash(tc.result) : 0);
   }
   p.push(msg.rpKind || '', msg.rpName || '');
+  // artifact 元信息进指纹：后端补上/改了作品信息时这一行要重画。
+  // 只放 identifier+title+type，不放内容（内容在磁盘上，指纹里放不下也不该放）。
+  const _arts = msg.artifacts || [];
+  p.push(_arts.length);
+  for (let i = 0; i < _arts.length && i < 4; i++) {
+    const a = _arts[i] || {};
+    p.push(a.identifier || '', a.title || '', a.type || '');
+  }
   p.push(msg.quote ? strHash(msg.quote.author + '\u0000' + msg.quote.text) : 0);
   // 刻意**不**把选中态放进指纹：勾选框的显隐现在由 .page.select-mode 那条 CSS 管，
   // 勾一下只改一个类、不动 DOM 结构。若把 selectedIds 算进来，每次勾选都会让这一行的
@@ -6677,6 +6919,11 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
   if (msg.files && msg.files.length > 0) {
     const fw = document.createElement('div'); fw.className = 'msg-files';
     msg.files.forEach(f => { const c = document.createElement('span'); c.className = 'msg-file-chip'; c.textContent = '📎 ' + f.name; fw.appendChild(c); }); col.appendChild(fw);
+  }
+  // artifact 作品卡片（2026-12-01）：挂在正文气泡之前，作为这条消息的"产出物"。
+  // 只有 ai 消息会有；内容不在消息体里，卡片自己按 identifier 去后端取。
+  if (msg.role !== 'user' && artifactsOfMsg(msg).length > 0) {
+    try { col.appendChild(buildArtifactCard(msg)); } catch (e) { console.warn('artifact 卡片渲染失败', e); }
   }
   const displayText = getMsgDisplayText(msg);
   // 正在流式生成的那一条：气泡是活的，绝不能在这里再新建一个空壳把活节点顶掉。
