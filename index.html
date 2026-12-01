@@ -6003,18 +6003,23 @@ function buildArtifactCard(msg) {
   }
 
   openBtn.addEventListener('click', async () => {
+    // 收起
     if (expanded) {
       expanded = false;
       stage.style.display = 'none';
+      verBar.style.display = 'none';
       openBtn.textContent = '打开';
       return;
     }
+    // 展开
     try {
       const data = await ensureLoaded();
       if (!stage.firstChild) stage.appendChild(buildArtifactFrame(data));
       stage.style.display = '';
       expanded = true;
       openBtn.textContent = '收起';
+      // 版本条：展开之后再拉，拿不到不影响看作品
+      loadVersions();
     } catch (e) {
       meta.textContent = '';
       stage.textContent = '打开失败：' + (e.message || e);
@@ -6022,12 +6027,7 @@ function buildArtifactCard(msg) {
     }
   });
 
-  // 版本回退：只在展开时显示
-  const verBar = document.createElement('div');
-  verBar.className = 'artifact-versions';
-  verBar.style.display = 'none';
-  openBtn.addEventListener('click', async () => {
-    if (!expanded) { verBar.style.display = 'none'; return; }
+  async function loadVersions() {
     try {
       const cfg = getConfig();
       const res = await fetch(chatMainUrl('/artifact/' + encodeURIComponent(first.identifier) + '/versions'), {
@@ -6036,9 +6036,14 @@ function buildArtifactCard(msg) {
       if (!res.ok) return;
       const v = await res.json();
       renderVersionBar(verBar, first.identifier, v);
-      verBar.style.display = '';
+      verBar.style.display = (v.versions && v.versions.length > 1) ? '' : 'none';
     } catch (_) { /* 版本条拿不到不影响看作品 */ }
-  });
+  }
+
+  // 版本回退容器（展开时才有内容）
+  const verBar = document.createElement('div');
+  verBar.className = 'artifact-versions';
+  verBar.style.display = 'none';
 
   card.appendChild(head);
   card.appendChild(body);
