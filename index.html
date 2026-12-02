@@ -13,6 +13,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<!-- 照片叠：TheSAAADSalmon/chat-photo-stack（MIT）。wiki: 见 vendor/chat-photo-stack.LICENSE。
+     必须排在下面那段站内 <style> 之前：站内要用 --cps-* 变量和 html.dark 覆盖它。 -->
+<link rel="stylesheet" href="vendor/chat-photo-stack.css">
 <style>
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html {
@@ -158,7 +161,7 @@ isolation: isolate; /* 建立独立堆叠上下文：让 z-index:-1 的背景图
 #shotStage .gen-thinking, #shotStage .think-cloud, #shotStage .think-content,
 #shotStage .tool-notice-row,
 #shotStage .code-copy-btn, #shotStage .msg-version-switcher,
-#shotStage .photo-group-toggle-btn { display: none !important; }
+#shotStage .cps-toggle { display: none !important; }
 #shotStage.has-bg .msg-row.user .msg-bubble { background: rgba(254,229,0,0.88); }
 #shotStage.has-bg .msg-row.ai .msg-bubble { background: rgba(255,255,255,0.88); }
 
@@ -733,57 +736,33 @@ html.dark .tool-notice-detail .tool-call-item + .tool-call-item { border-top-col
 .tool-call-name { font-weight: 600; }
 .tool-call-args { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; opacity: 0.85; white-space: pre-wrap; word-break: break-word; margin: 2px 0; }
 .tool-call-error { color: #d9534f; }
+/* 单图：保持原样（168 方图 + 同款阴影），点开看大图走附件预览那条路 */
 .photo-single { width: 168px; height: 168px; border-radius: 12px; overflow: hidden; margin-bottom: 6px; background: var(--bg-elevated); box-shadow: 0 1px 3px rgba(20,30,40,0.12), 0 3px 8px rgba(20,30,40,0.06); }
 .photo-single img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-.photo-group { display: flex; flex-direction: column; gap: 6px; max-width: 100%; margin-bottom: 6px; }
+/* 多图 = chat-photo-stack（vendor/chat-photo-stack.css）。
+   这里只做三件事：把 --cps-* 接回站内主题变量、把整摞按发送方贴边、暗色跟着 html.dark。 */
+.photo-group { display: flex; flex-direction: column; max-width: 100%; margin-bottom: 6px; }
 .photo-group.role-user { align-items: flex-end; margin-left: auto; }
 .photo-group.role-ai { align-items: flex-start; margin-right: auto; }
-.photo-group-content { position: relative; max-width: 100%; }
-.photo-stack {
-  position: relative; width: clamp(180px, 56vw, 220px); height: clamp(260px, 78vw, 330px);
+.photo-group .cps {
+  --cps-radius: 12px;
+  --cps-shadow: 0 1px 3px rgba(20,30,40,0.12), 0 3px 8px rgba(20,30,40,0.06);
+  --cps-button-bg: rgba(255,255,255,0.85);
+  --cps-button-color: rgba(20,30,36,0.76);
+  --cps-button-font: 12px/1.3 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+  --cps-gap: 8px;
 }
-.photo-stack-card {
-  position: absolute; inset: 0; border-radius: 12px; overflow: hidden;
-  background: var(--bg-elevated);
-  box-shadow: 0 1px 3px rgba(20,30,40,0.14), 0 4px 10px rgba(20,30,40,0.08);
-  transition: transform 0.32s cubic-bezier(.34,1.02,.64,1), opacity 0.32s ease;
-  will-change: transform, opacity;
+.photo-group .cps-toggle { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.5), 0 2px 6px rgba(20,30,40,0.10); }
+.photo-group .cps-toggle:active { transform: translateY(-50%) scale(0.94); }
+html.dark .photo-group .cps {
+  --cps-shadow: 0 2px 10px rgba(0,0,0,0.35);
+  --cps-button-bg: rgba(60,70,78,0.85);
+  --cps-button-color: rgba(228,234,238,0.85);
 }
-.photo-stack-card img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; pointer-events: none; -webkit-user-drag: none; }
-.photo-stack-card.front { z-index: 3; touch-action: none; cursor: grab; }
-.photo-stack-card.front:active { cursor: grabbing; }
-.photo-stack-card.behind-1 { z-index: 2; transform: translate(9px, -7px) rotate(1.4deg) scale(0.97); }
-.photo-stack-card.behind-2 { z-index: 1; transform: translate(16px, -12px) rotate(-1.2deg) scale(0.94); opacity: 0.85; }
-.photo-stack-card.load-error { display: flex; align-items: center; justify-content: center; }
-.photo-stack-card.load-error img { display: none; }
-.photo-stack-card.load-error::after { content: '⚠'; font-size: 22px; color: var(--text-faint); filter: grayscale(1); }
+html.dark .photo-group .cps-toggle { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12), 0 2px 6px rgba(0,0,0,0.25); }
 @media (prefers-reduced-motion: reduce) {
-  .photo-stack-card { transition: none; }
-}
-.photo-list { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
-.photo-list-item { border-radius: 12px; overflow: hidden; max-width: 100%; box-shadow: 0 1px 3px rgba(20,30,40,0.12), 0 3px 8px rgba(20,30,40,0.06); }
-.photo-list-item img {
-  display: block; object-fit: contain; width: auto; height: auto;
-  max-width: min(300px, 76vw); max-height: 520px;
-}
-.photo-list-item.enter { opacity: 0; transform: translateY(6px); }
-.photo-list-item.enter-active { opacity: 1; transform: translateY(0); transition: opacity 0.18s ease, transform 0.18s ease; }
-@media (prefers-reduced-motion: reduce) {
-  .photo-list-item.enter, .photo-list-item.enter-active { opacity: 1; transform: none; transition: none; }
-}
-.photo-group-toggle-btn {
-  height: 27px; min-width: 52px; padding: 0 10px; border-radius: 14px; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  font-size: 12px; color: rgba(20,30,36,0.76); border: none; cursor: pointer;
-  background: rgba(255,255,255,0.85);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.5), 0 2px 6px rgba(20,30,40,0.10);
-}
-.photo-group-toggle-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
-html.dark .photo-group-toggle-btn { background: rgba(60,70,78,0.85); color: rgba(228,234,238,0.85); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12), 0 2px 6px rgba(0,0,0,0.25); }
-.photo-group-toggle-btn:active { transform: scale(0.94); }
-@media (prefers-reduced-motion: reduce) {
-  .photo-group-toggle-btn:active { transform: none; opacity: 0.7; }
+  .photo-group .cps-toggle:active { transform: translateY(-50%); opacity: 0.7; }
 }
 
 .msg-files { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
@@ -2610,6 +2589,7 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
 </div>
 
 <script src="theme-system.js"></script>
+<script src="vendor/chat-photo-stack.js"></script>
 <script>
 // AI 回复里的 ```html 代码块单独走 sandbox iframe 渲染成真实网页，
 // 而不是像普通代码块那样转义成文字——sandbox="allow-scripts" 且不带
@@ -3785,6 +3765,7 @@ function deleteSelected() {
   if (!confirm(`删除选中的 ${selectedIds.size} 条消息？`)) return;
   const ids = Array.from(selectedIds);
   messages = messages.filter(m => !selectedIds.has(m.id));
+  ids.forEach(id => photoStackStates.delete(id));   // 照片叠的展开/翻页状态跟着一起清，别留在 Map 里
   mainRenderStart = null;
   markDeletedLocally(ids); // 本地先删，云端那次删除请求是异步的，这里登记短期黑名单防止被云端旧窗口复活
   persistMessages(); exitSelectMode();
@@ -6306,7 +6287,7 @@ function deleteMessage(msg, ctx) {
   }
   markDeletedLocally([msg.id]); // 同上：单条删除同样要防云端旧窗口把它铺回来
   ctx.persist(); ctx.renderAll();
-  photoDeckStates.delete(msg.id);
+  photoStackStates.delete(msg.id);
   if (ctx === mainCtx) chatMainDeleteRequest([msg.id]);
   requestAnimationFrame(() => { requestAnimationFrame(() => { page.scrollTop = Math.min(savedScroll, page.scrollHeight - page.clientHeight); }); });
 }
@@ -6333,191 +6314,54 @@ function patchChatAvatars() {
   });
 }
 /* ============================================================
-照片卡片栈（多图消息）
+照片叠（多图消息）—— 2026-12-02 整段换成 chat-photo-stack
+（TheSAAADSalmon/chat-photo-stack，MIT；见 vendor/chat-photo-stack.LICENSE）
+
+旧的那套（.photo-stack 三张牌 + 自己写的手势 + .photo-list 展开列 + 展开/收起按钮）
+已经整段删掉，这里只剩一层薄适配：
+ - 取图仍走 imgSrcOf / imgFallbackOf：离线先给本地缩略图，远程也取不到才判裂图
+ - 「展开没有、翻到第几张」记在 photoStackStates 里。整窗重建（renderAllMessages 的
+   innerHTML=''）和尾部增量重画（repaintTail 里 refreshRow 整行 replaceWith）都会把这一行
+   重造，状态不能跟着 DOM 一起消失，重建时按记录还原。
+ - 截图导出（ctx === null）没有交互语义：直接摊开，别把一摞叠着的图拍进 PNG。
+ - 外层 .photo-group 只管贴边（自己发的靠右、别人发的靠左）和行间距；库自己的根节点
+   再套一层，免得 .photo-group 的 display/align-items 跟 .cps / .cps-open 打架。
 ============================================================ */
-const photoDeckStates = new Map();
-function getPhotoDeckState(msg) {
-  let s = photoDeckStates.get(msg.id);
-  if (!s) { s = { expanded: false, index: 0 }; photoDeckStates.set(msg.id, s); }
+const photoStackStates = new Map();   // msg.id -> { open, current }
+function getPhotoStackState(msg) {
+  let s = photoStackStates.get(msg.id);
+  if (!s) { s = { open: false, current: 0 }; photoStackStates.set(msg.id, s); }
   return s;
 }
-function buildCollapsedStack(msg, state) {
-  const total = msg.images.length;
-  const stack = document.createElement('div');
-  stack.className = 'photo-stack';
-  const cardCount = Math.min(total, 3);
-  let cards = [];
-  for (let i = 0; i < cardCount; i++) {
-    const card = document.createElement('div');
-    const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async';
-    attachImgFallback(img, '');   // 失败先退回本地缩略图（阶段 E），再失败才标裂图
-    img.addEventListener('load', () => card.classList.remove('load-error'));
-    card.appendChild(img);
-    stack.appendChild(card);
-    cards.push(card);
-  }
-  function layout(withTransition) {
-    for (let i = 0; i < cardCount; i++) {
-      const imgIndex = (state.index + i) % total;
-      const card = cards[i];
-      card.style.transition = withTransition === false ? 'none' : '';
-      card.className = 'photo-stack-card' + (i === 0 ? ' front' : ' behind-' + i);
-      card.style.transform = ''; card.style.opacity = '';
-      const cel = card.querySelector('img');
-      cel.dataset.fallback = imgFallbackOf(msg, imgIndex);
-      cel.src = imgSrcOf(msg, imgIndex);
-    }
-    if (withTransition === false) {
-      void stack.offsetWidth;
-      requestAnimationFrame(() => { cards.forEach(c => { c.style.transition = ''; }); });
-    }
-  }
-  layout(false);
-  if (total > 1) {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let dragging = false, dragAxis = null, startX = 0, startY = 0, currentX = 0, dragCard = null, rafId = null;
-
-    function cycleToBack(swiped) {
-      const others = cards.filter(c => c !== swiped);
-      state.index = (state.index + 1) % total;
-      others.forEach((c, idx) => {
-        c.style.transition = reduceMotion ? 'none' : '';
-        c.className = 'photo-stack-card' + (idx === 0 ? ' front' : ' behind-' + idx);
-        c.style.transform = ''; c.style.opacity = '';
-      });
-      const swipedPos = cardCount - 1;
-      swiped.style.transition = reduceMotion ? 'none' : '';
-      swiped.className = 'photo-stack-card' + (swipedPos === 0 ? ' front' : ' behind-' + swipedPos);
-      swiped.style.transform = ''; swiped.style.opacity = '';
-      const sel = swiped.querySelector('img');
-      const sIdx = (state.index + swipedPos) % total;
-      sel.dataset.fallback = imgFallbackOf(msg, sIdx);
-      sel.src = imgSrcOf(msg, sIdx);
-      cards = others.concat([swiped]);
-    }
-
-    function onPointerDown(e) {
-      if (!e.target.closest('.photo-stack-card.front')) return;
-      dragCard = cards[0];
-      dragging = true; dragAxis = null; startX = e.clientX; startY = e.clientY; currentX = 0;
-      dragCard.setPointerCapture(e.pointerId);
-      dragCard.style.transition = 'none';
-    }
-    function onPointerMove(e) {
-      if (!dragging || !dragCard) return;
-      const dx = e.clientX - startX, dy = e.clientY - startY;
-      if (dragAxis === null) {
-        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-        dragAxis = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y';
-      }
-      if (dragAxis === 'y') return;
-      e.preventDefault();
-      currentX = dx;
-      if (rafId === null) {
-        rafId = requestAnimationFrame(() => {
-          rafId = null;
-          if (dragCard) dragCard.style.transform = `translate(${currentX}px, 0) rotate(${currentX / 18}deg)`;
-        });
-      }
-    }
-    function onPointerUp() {
-      if (!dragging || !dragCard) return;
-      dragging = false;
-      if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
-      const card = dragCard; dragCard = null;
-      const threshold = 70;
-      if (dragAxis === 'x' && Math.abs(currentX) > threshold) {
-        cycleToBack(card);
-      } else {
-        card.style.transition = reduceMotion ? 'none' : '';
-        card.style.transform = '';
-      }
-      currentX = 0; dragAxis = null;
-    }
-    stack.addEventListener('pointerdown', onPointerDown);
-    stack.addEventListener('pointermove', onPointerMove);
-    stack.addEventListener('pointerup', onPointerUp);
-    stack.addEventListener('pointercancel', onPointerUp);
-  }
-  return stack;
-}
-function buildExpandedList(msg) {
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const list = document.createElement('div'); list.className = 'photo-list';
-  msg.images.forEach((src, i) => {
-    const item = document.createElement('div'); item.className = 'photo-list-item';
-    const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async';
-    attachImgFallback(img, imgFallbackOf(msg, i));
-    img.src = imgSrcOf(msg, i);
-    item.appendChild(img);
-    list.appendChild(item);
-    if (!reduceMotion) {
-      item.classList.add('enter');
-      setTimeout(() => {
-        item.classList.add('enter-active');
-        item.addEventListener('transitionend', () => item.classList.remove('enter', 'enter-active'), { once: true });
-      }, i * 25);
-    }
-  });
-  return list;
-}
 function buildPhotoGroup(msg, role, ctx) {
-  const group = document.createElement('div'); group.className = 'photo-group role-' + role;
-  const state = getPhotoDeckState(msg);
-  const btn = document.createElement('button'); btn.className = 'photo-group-toggle-btn';
-  const contentWrap = document.createElement('div'); contentWrap.className = 'photo-group-content';
-  function updateBtn() { btn.innerHTML = state.expanded ? (ICONS.chevronsHorizontal + '<span>收起</span>') : (ICONS.layers + '<span>展开 ' + msg.images.length + '</span>'); }
-  function render() {
-    const next = state.expanded ? buildExpandedList(msg) : buildCollapsedStack(msg, state);
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const oldChild = contentWrap.firstElementChild;
-    updateBtn();
-    if (!oldChild || reduceMotion) {
-      contentWrap.innerHTML = '';
-      contentWrap.appendChild(next);
-      contentWrap.style.height = ''; contentWrap.style.overflow = '';
-      return;
-    }
-    const oldHeight = contentWrap.getBoundingClientRect().height;
-    contentWrap.style.height = oldHeight + 'px';
-    contentWrap.style.overflow = 'hidden';
-    contentWrap.style.position = 'relative';
-    oldChild.style.transition = 'opacity 0.16s ease';
-    oldChild.style.opacity = '0';
-    next.style.position = 'absolute'; next.style.top = '0';
-    if (role === 'user') next.style.right = '0'; else next.style.left = '0';
-    next.style.opacity = '0';
-    contentWrap.appendChild(next);
-    const newHeight = next.getBoundingClientRect().height;
-    requestAnimationFrame(() => {
-      contentWrap.style.transition = 'height 0.28s cubic-bezier(.4,0,.2,1)';
-      contentWrap.style.height = newHeight + 'px';
-      next.style.transition = 'opacity 0.22s ease 0.08s';
-      next.style.opacity = '1';
-    });
-    setTimeout(() => {
-      oldChild.remove();
-      next.style.position = ''; next.style.top = ''; next.style.left = ''; next.style.right = '';
-      next.style.transition = ''; next.style.opacity = '';
-      contentWrap.style.height = ''; contentWrap.style.overflow = ''; contentWrap.style.transition = '';
-    }, 320);
-  }
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const pageEl = ctx && ctx.pageId ? document.getElementById(ctx.pageId) : null;
-    const oldTop = pageEl ? btn.getBoundingClientRect().top : 0;
-    state.expanded = !state.expanded;
-    render();
-    if (pageEl) {
-      const newTop = btn.getBoundingClientRect().top;
-      pageEl.scrollBy({ top: newTop - oldTop, behavior: 'auto' });
-    }
+  const group = document.createElement('div');
+  group.className = 'photo-group role-' + role;
+  const host = document.createElement('div');   // 库的根节点：.cps / .cps-open 挂在这一层
+  group.appendChild(host);
+  const state = getPhotoStackState(msg);
+  const fixedOpen = ctx == null;
+  const stack = createPhotoStack(host, {
+    images: msg.images.map((src, i) => ({ src: imgSrcOf(msg, i), fallback: imgFallbackOf(msg, i), alt: '' })),
+    side: role === 'user' ? 'right' : 'left',
+    minCount: 3,          // 不到三张不叠，由库自己排成一列
+    start: state.current,
+    openAtStart: fixedOpen || state.open,
+    expandLabel: n => '展开 ' + n,
+    collapseLabel: '收起',
+    onToggle: open => { if (!fixedOpen) state.open = open; },
   });
-  group.appendChild(contentWrap);
-  group.appendChild(btn);
-  render();
+  if (fixedOpen) return group;
+  // 翻页（左右拨）库不回调，所以在手势落地后统一读一次状态；点按钮那次也顺路记上。
+  // 必须是冒泡阶段（库自己的监听挂在 .cps 上，冒泡到 .photo-group 时它已经改完 current），
+  // 也不能捕获阶段——那样读到的还是拨之前的那一张。
+  const saveState = () => {
+    try { const s = stack.state(); state.open = s.open; state.current = s.current; } catch (e) {}
+  };
+  ['pointerup', 'touchend', 'touchcancel', 'click'].forEach(type =>
+    group.addEventListener(type, saveState, { passive: true }));
   return group;
 }
+
 function sanitizeToolNoise(str) {
   if (!str) return str;
   str = str.replace(/data:[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{20,}/g, '[数据已省略]');
@@ -6918,7 +6762,7 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
       single.appendChild(img);
       col.appendChild(single);
     } else {
-      col.appendChild(buildPhotoGroup(msg, msg.role === 'user' ? 'user' : 'ai', ctx));
+      col.appendChild(buildPhotoGroup(msg, msg.role === 'user' ? 'user' : 'ai', ctx));   // ctx 一起传：截图导出时 ctx === null，要摊开拍
     }
   }
   if (msg.files && msg.files.length > 0) {
