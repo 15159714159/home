@@ -736,9 +736,55 @@ html.dark .tool-notice-detail .tool-call-item + .tool-call-item { border-top-col
 .tool-call-name { font-weight: 600; }
 .tool-call-args { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; opacity: 0.85; white-space: pre-wrap; word-break: break-word; margin: 2px 0; }
 .tool-call-error { color: #d9534f; }
-/* 单图：保持原样（168 方图 + 同款阴影），点开看大图走附件预览那条路 */
-.photo-single { width: 168px; height: 168px; border-radius: 12px; overflow: hidden; margin-bottom: 6px; background: var(--bg-elevated); box-shadow: 0 1px 3px rgba(20,30,40,0.12), 0 3px 8px rgba(20,30,40,0.06); }
-.photo-single img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 单图：按原比例显示（2026-12-03 起不再裁成 168 方图），点开看原图走 #photoViewer。
+   上限宽 220 / 高 300：足够看清内容，又不会把一屏聊天全顶掉；比例由图片自己决定。 */
+.photo-single {
+  max-width: 220px; max-height: 300px;
+  border-radius: 12px; overflow: hidden; margin-bottom: 6px;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 3px rgba(20,30,40,0.12), 0 3px 8px rgba(20,30,40,0.06);
+  cursor: zoom-in;
+}
+.photo-single img { display: block; max-width: 100%; max-height: 300px; width: auto; height: auto; object-fit: contain; }
+.photo-single:focus-visible { outline: 2px solid var(--primary-text); outline-offset: 2px; }
+
+/* 图片查看器：点聊天里的图全屏看原图（2026-12-03）。
+   只负责看，不改任何消息数据；多选态下完全不介入（行点击归 setupSelectDelegation）。 */
+#photoViewer {
+  position: fixed; inset: 0; z-index: 100;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.92);
+  opacity: 0; transition: opacity 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+#photoViewer.show { display: flex; opacity: 1; }
+#photoViewer img {
+  max-width: 96vw; max-height: 88vh; width: auto; height: auto;
+  display: block; border-radius: 6px;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.55);
+  user-select: none; -webkit-user-select: none; -webkit-user-drag: none;
+}
+#photoViewerClose {
+  position: absolute; top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 14px); right: 14px;
+  width: 34px; height: 34px; border-radius: 50%; border: none;
+  background: rgba(255,255,255,0.16); color: #fff; font-size: 15px; line-height: 1;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: transform 0.15s cubic-bezier(.34,1.56,.64,1), opacity 0.15s ease;
+}
+#photoViewerClose:active { transform: scale(0.9); opacity: 0.7; }
+#photoViewerCount {
+  position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); left: 50%; transform: translateX(-50%);
+  padding: 4px 12px; border-radius: 11px;
+  background: rgba(255,255,255,0.14); color: rgba(255,255,255,0.92);
+  font-size: 12px; line-height: 16px; letter-spacing: 0.02em;
+  pointer-events: none;
+}
+#photoViewerCount:empty { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #photoViewer { transition: none; }
+  #photoViewerClose:active { transform: none; }
+}
 
 /* 多图 = chat-photo-stack（vendor/chat-photo-stack.css）。
    这里只做三件事：把 --cps-* 接回站内主题变量、把整摞按发送方贴边、暗色跟着 html.dark。 */
@@ -2586,6 +2632,13 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
     <input type="range" class="setting-slider crop-zoom-slider" id="avatarCropZoom" min="0" max="100" value="0">
   </div>
   <div class="crop-hint">拖动调整位置，滑动条缩放</div>
+</div>
+
+<!-- 图片查看器（2026-12-03）：点聊天里的图全屏看原图。只读，不改消息数据。 -->
+<div id="photoViewer" role="dialog" aria-modal="true" aria-label="查看图片">
+  <img id="photoViewerImg" alt="" draggable="false">
+  <div id="photoViewerCount"></div>
+  <button id="photoViewerClose" aria-label="关闭">✕</button>
 </div>
 
 <script src="theme-system.js"></script>
@@ -6349,6 +6402,9 @@ function buildPhotoGroup(msg, role, ctx) {
     expandLabel: n => '展开 ' + n,
     collapseLabel: '收起',
     onToggle: open => { if (!fixedOpen) state.open = open; },
+    // 点照片看原图（2026-12-03）。库只在"没被滑动、且是当前最上面那张（展开后任意一张）"时回调，
+    // 所以左右拨图不会误触；截图导出（fixedOpen）不挂交互。
+    onPhotoClick: fixedOpen ? undefined : (i) => openPhotoViewer(msg, i),
   });
   if (fixedOpen) return group;
   // 翻页（左右拨）库不回调，所以在手势落地后统一读一次状态；点按钮那次也顺路记上。
@@ -6361,6 +6417,78 @@ function buildPhotoGroup(msg, role, ctx) {
     group.addEventListener(type, saveState, { passive: true }));
   return group;
 }
+
+/* ============================================================
+图片查看器（2026-12-03）
+点聊天里的图 → 全屏看原图。只读：不改消息、不写库、不改版本。
+
+为什么需要：单图以前被裁成 168×168 的方图（object-fit: cover），800×600 的渲染图
+只剩中间一块，还点不开——Yori 画的东西根本看不清。现在单图按原比例显示，
+点开就是原图。
+
+和别的交互的关系：
+ - 多选态（selectMode）下完全不介入：整行点击归 setupSelectDelegation，这里直接 return，
+   否则一次点击会既"选中"又"弹图"。
+ - 截图导出（ctx == null）不挂这个交互（调用点判断）。
+ - 打开时不改 photoViewer 以外的任何 DOM，关掉就对页面零影响。
+============================================================ */
+const photoViewerEl = document.getElementById('photoViewer');
+const photoViewerImg = document.getElementById('photoViewerImg');
+const photoViewerCount = document.getElementById('photoViewerCount');
+let photoViewerMsg = null;       // 当前看的是哪条消息（留给以后加左右翻页）
+let photoViewerIdx = 0;
+let photoViewerPrevFocus = null; // 关闭后焦点还回原来那个元素
+
+function openPhotoViewer(msg, index) {
+  if (!msg || !Array.isArray(msg.images) || !msg.images.length) return;
+  if (selectMode) return;
+  const i = Math.max(0, Math.min(msg.images.length - 1, Number(index) || 0));
+  photoViewerMsg = msg;
+  photoViewerIdx = i;
+  photoViewerPrevFocus = document.activeElement;
+  // 先取远程原图，取不到再退本地缩略图（跟列表同一个口径，见 imgSrcOf / imgFallbackOf）
+  const remote = imgSrcOf(msg, i);
+  const thumb = imgFallbackOf(msg, i);
+  photoViewerImg.dataset.fallback = thumb || '';
+  photoViewerImg.onerror = () => {
+    const fb = photoViewerImg.dataset.fallback || '';
+    if (fb && photoViewerImg.src !== fb) { photoViewerImg.dataset.fallback = ''; photoViewerImg.src = fb; return; }
+    showToast('这张图取不到了');
+    closePhotoViewer();
+  };
+  photoViewerImg.src = remote;
+  // 张数只在多图时显示，单图不画蛇添足
+  photoViewerCount.textContent = msg.images.length > 1 ? `${i + 1} / ${msg.images.length}` : '';
+  photoViewerEl.classList.add('show');
+  document.getElementById('photoViewerClose').focus({ preventScroll: true });
+}
+function closePhotoViewer() {
+  if (!photoViewerEl.classList.contains('show')) return;
+  photoViewerEl.classList.remove('show');
+  photoViewerImg.removeAttribute('src');   // 断开大图，别让它继续占内存
+  photoViewerImg.onerror = null;
+  photoViewerCount.textContent = '';
+  photoViewerMsg = null;
+  // 焦点还回去，键盘/读屏用户不会掉到页面顶部
+  try { if (photoViewerPrevFocus && photoViewerPrevFocus.focus) photoViewerPrevFocus.focus({ preventScroll: true }); } catch (_) {}
+  photoViewerPrevFocus = null;
+}
+(function wirePhotoViewer() {
+  if (!photoViewerEl) return;
+  photoViewerEl.addEventListener('click', (e) => {
+    // 点背景任意处关闭；点图本身不关（以后要加双击缩放时也留了位置）
+    if (e.target === photoViewerImg) return;
+    closePhotoViewer();
+  });
+  document.getElementById('photoViewerClose').addEventListener('click', (e) => {
+    e.stopPropagation();
+    closePhotoViewer();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!photoViewerEl.classList.contains('show')) return;
+    if (e.key === 'Escape') { e.preventDefault(); closePhotoViewer(); }
+  });
+})();
 
 function sanitizeToolNoise(str) {
   if (!str) return str;
@@ -6760,6 +6888,22 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
       attachImgFallback(img, imgFallbackOf(msg, 0));
       img.src = imgSrcOf(msg, 0);
       single.appendChild(img);
+      // 点开看原图（2026-12-03）。截图导出（ctx == null）时没有交互语义，不挂。
+      // 多选态里整行点击已经归 setupSelectDelegation（选中），这里主动让开，免得一次点击做两件事。
+      if (ctx != null) {
+        single.setAttribute('role', 'button');
+        single.tabIndex = 0;
+        single.setAttribute('aria-label', '查看大图');
+        single.addEventListener('click', (e) => {
+          if (selectMode) return;
+          if (window.getSelection && String(window.getSelection()).length > 0) return;   // 正在选文字
+          e.stopPropagation();
+          openPhotoViewer(msg, 0);
+        });
+        single.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPhotoViewer(msg, 0); }
+        });
+      }
       col.appendChild(single);
     } else {
       col.appendChild(buildPhotoGroup(msg, msg.role === 'user' ? 'user' : 'ai', ctx));   // ctx 一起传：截图导出时 ctx === null，要摊开拍
