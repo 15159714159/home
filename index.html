@@ -6396,7 +6396,7 @@ function buildPhotoGroup(msg, role, ctx) {
   const stack = createPhotoStack(host, {
     images: msg.images.map((src, i) => ({ src: imgSrcOf(msg, i), fallback: imgFallbackOf(msg, i), alt: '' })),
     side: role === 'user' ? 'right' : 'left',
-    minCount: 3,          // 不到三张不叠，由库自己排成一列
+    minCount: 2,          // 2026-12-07：两张也叠（原来是 3，两张会被排成一列，看着像没生效）
     start: state.current,
     openAtStart: fixedOpen || state.open,
     expandLabel: n => '展开 ' + n,
@@ -7838,13 +7838,17 @@ const IMAGE_SEND_BUDGET = 110 * 1024;
 const MAX_SEND_IMAGES = 4;
 // 压缩档位：优先保分辨率、先降质量。图是给 AI 读的，截图/文档里的字对分辨率敏感，
 // 而 JPEG 质量 0.7→0.6 对人眼和 OCR 都几乎无损。
+// 上传前压缩档位（2026-12-07 改）。原来是 1000px/0.70 起、一路压到 640px/0.45 ——
+// 一张 3024×4032 的照片实测被压成 480×640 / 36KB，糊到看不清写的什么。
+// 现在：先保 1080p，质量只降到 0.75；还塞不进预算才往下走。
+// 体积对这个链路是硬约束（手机上行 10–49KB/s，Caddy 要收完整个 body），所以预算本身也放宽了
+// （见 IMG_UPLOAD_BUDGET 那段注释），不是无脑拉高。
 const IMG_TIER = [
-  { maxSize: 1000, quality: 0.70 },
-  { maxSize: 1000, quality: 0.62 },
-  { maxSize: 900,  quality: 0.58 },
-  { maxSize: 800,  quality: 0.52 },
-  { maxSize: 700,  quality: 0.50 },
-  { maxSize: 640,  quality: 0.45 },
+  { maxSize: 1080, quality: 0.82 },
+  { maxSize: 1080, quality: 0.72 },
+  { maxSize: 1000, quality: 0.66 },
+  { maxSize: 900,  quality: 0.60 },
+  { maxSize: 800,  quality: 0.55 },
 ];
 function approxBodyBytes(obj) {
   const s = JSON.stringify(obj);
@@ -7869,7 +7873,11 @@ async function fitImagesToBudget(body, images) {
   }
   return { images, fitted: false };
 }
-function compressImage(file, maxSize = 1000, quality = 0.7) {
+function compressImage(file, maxSize = 1080, quality = 0.82) {
+  // 2026-12-07：选图这一刻的默认档从 1000/0.70 抬到 1080/0.82。
+  // 这一版只是"先压一次、让预览和上传都快点"，真正的体积闸在 fitOneImage（IMG_TIER）。
+  // 抬高的理由：先压到 1000/0.70 等于把原始像素永久丢掉，后面再想清晰也没有了；
+  // 1080 是模型那端最舒服的上限，再大只会烧 token。
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -7949,7 +7957,14 @@ document.getElementById('compressImagesBtn').addEventListener('click', migrateHi
 服务端在调模型前会把 URL 还原成 base64——中转站对 url 形式的图片源是**静默丢弃 + 200**，
 不还原就等于图凭空消失。
 ============================================================ */
-const IMG_UPLOAD_BUDGET = 60 * 1024;   // 单张上传前的压缩目标
+// 单张上传前的压缩目标（2026-12-07 由 60KB 提到 220KB）。
+// 注意这里比的是 **data URL 的字符数**，换算成落盘字节约 ×0.75 ≈ 165KB，
+// 仍在服务端 IMG_MAX_BYTES（200KB）以内，留了约 17% 余量。
+// 60KB 在 1080p 下根本装不下（1080p 的文档型照片 143–164KB），于是第一档就失守、
+// 一路掉到 480×640 —— 那才是"糊得看不清"的真正原因。
+// 220KB 的依据：手机上行最差 10KB/s ≈ 16s，而这条路每张图是**独立**一趟（选图那一刻就传），
+// 不跟发消息那趟捆在一起，慢也只慢在预览角标上，不会卡住发消息。
+const IMG_UPLOAD_BUDGET = 220 * 1024;
 const IMG_PUBLIC_BASE = 'https://47-107-161-135.sslip.io/chat-img';
 const IMG_THUMB_MAX = 320;             // 本地离线兜底缩略图的长边
 
@@ -8166,6 +8181,12 @@ function renderAttachPreview() {
     rb.addEventListener('click', () => { pendingAttachments.splice(idx, 1); renderAttachPreview(); });
     thumb.appendChild(rb); attachPreview.appendChild(thumb);
   });
+  // 2026-12-07：发送按钮的可用状态以前只由 textInput 的 input 事件更新，所以「只挂图不打字」
+  // 按钮一直是灰的、点不动（Enter 能用，但没人知道）。挂附件 / 删附件也必须重算一次。
+  // mainGenerating 期间不碰：那会儿按钮是「停止」，不能被这里改回「发送」。
+  if (!mainGenerating && typeof updateSendBtnState === 'function') {
+    updateSendBtnState(sendBtn, false, textInput.value.trim().length > 0 || pendingAttachments.length > 0);
+  }
 }
 const subAttachPreview   = document.getElementById('subAttachPreview');
 const subFileInputHidden = document.getElementById('subFileInputHidden');
