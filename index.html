@@ -7838,17 +7838,26 @@ const IMAGE_SEND_BUDGET = 110 * 1024;
 const MAX_SEND_IMAGES = 4;
 // 压缩档位：优先保分辨率、先降质量。图是给 AI 读的，截图/文档里的字对分辨率敏感，
 // 而 JPEG 质量 0.7→0.6 对人眼和 OCR 都几乎无损。
-// 上传前压缩档位（2026-12-07 改）。原来是 1000px/0.70 起、一路压到 640px/0.45 ——
-// 一张 3024×4032 的照片实测被压成 480×640 / 36KB，糊到看不清写的什么。
-// 现在：先保 1080p，质量只降到 0.75；还塞不进预算才往下走。
-// 体积对这个链路是硬约束（手机上行 10–49KB/s，Caddy 要收完整个 body），所以预算本身也放宽了
-// （见 IMG_UPLOAD_BUDGET 那段注释），不是无脑拉高。
+// 上传前压缩档位（2026-12-07 改；2026-12-08 加深尾部）。
+// 原来是 1000px/0.70 起、一路压到 640px/0.45 —— 一张 3024×4032 的照片实测被压成
+// 480×640 / 36KB，糊到看不清写的什么。现在先保 1080p，质量只降到 0.72。
+//
+// 后面那几档（720/0.50 以下）是给**弱网兜底**用的，正常上传路径永远走不到：
+// 上传要 6s 以上还没回来时，发送会退回 base64 老路，那条路有 IMAGE_SEND_BUDGET=110KB 的
+// 硬预算（Caddy 约 11s 静默超时，再大必然传不动）。预算抬到 220KB 之后单张 165KB，
+// 两张就塞不进 110KB → 弹「这几张图太大了」。
+// 所以不扩预算，而是把档位链加深：压到能塞进去为止。代价只是"弱网那一次"糊一点，
+// 正常发图仍是 1080p。
 const IMG_TIER = [
   { maxSize: 1080, quality: 0.82 },
   { maxSize: 1080, quality: 0.72 },
   { maxSize: 1000, quality: 0.66 },
   { maxSize: 900,  quality: 0.60 },
   { maxSize: 800,  quality: 0.55 },
+  { maxSize: 720,  quality: 0.50 },
+  { maxSize: 640,  quality: 0.45 },
+  { maxSize: 560,  quality: 0.42 },
+  { maxSize: 480,  quality: 0.40 },
 ];
 function approxBodyBytes(obj) {
   const s = JSON.stringify(obj);
@@ -8022,6 +8031,10 @@ async function uploadImageToServer(dataUrl, tries) {
 
 // 正在上传的张数（串行上传，所以最多 1，但按通用写法维护）。
 // 发送那一刻如果还有图在传，等它一小会儿再决定走 URL 还是退回 base64。
+// 2026-12-08：等待上限 6s → 15s。上传预算抬到 220KB 后单张 165KB，弱网 10–20KB/s 要
+// 8–16s 才能传完；只等 6s 会白白退回 base64，再被 110KB 兜底预算挡下来（弹"太大了"）。
+// 多等的这几秒不会白等：图传完了就是 URL，发消息那趟只有几十字节。
+const WAIT_PENDING_UPLOADS_MS = 15000;
 let imageUploadsInFlight = 0;
 function waitPendingUploads(ms) {
   if (!imageUploadsInFlight) return Promise.resolve();
@@ -9369,7 +9382,7 @@ async function sendChatMain(userMsg) {
       // 一条路上主动把提示掐掉，带图回合从压图到真正开工全程零提示。
       gen.onWait();
       // 阶段 E：还有图没拿到远端 URL 就再等一小会儿（选完图立刻按发送时，上传多半还没跑完）
-      if (body.images.some(u => !isRemoteImg(u))) await waitPendingUploads(6000);
+      if (body.images.some(u => !isRemoteImg(u))) await waitPendingUploads(WAIT_PENDING_UPLOADS_MS);
       if (body.images.every(isRemoteImg)) {
         // 全部在服务器上：body 只剩几十字节的 URL，一趟几十毫秒，预算闸没有意义，直接发
         gen.onWait();
@@ -9718,7 +9731,7 @@ async function sendMessage() {
     // 重入一次 sendMessage，发出去两条一样的消息。
     showToast('图片上传中，稍等一下…', 2000);
     updateSendBtnState(sendBtn, false, false);
-    await waitPendingUploads(6000);
+    await waitPendingUploads(WAIT_PENDING_UPLOADS_MS);
   }
   const images = attImgs.map(a => a.remoteUrl || a.url);
   const thumbs = attImgs.map(a => a.thumb || '');
