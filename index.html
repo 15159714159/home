@@ -2682,6 +2682,34 @@ let attachWaitLock = false;
 // 后一张在发送之后才落回输入框 —— 体感就是"我明明选了两张，只发了一张"。
 let imageCompressInFlight = 0;
 const COMPRESS_WAIT_MS = 5000;   // 等压的上限：压完就立刻走，压不完也不赖在这儿
+const COMPRESS_HARD_TIMEOUT_MS = 8000;   // 单张压图的硬超时：超时就当失败，计数必须回零
+const UPLOAD_HARD_TIMEOUT_MS = 20000;    // 单张上传的硬超时：弱网也不能无限等
+// 2026-12-08 夜（事故复盘）：带图发送曾经静默卡死三分钟——请求根本没离开浏览器，
+// 而界面上没有任何反馈。下面这些 breadcrumb 只为"下次再卡能一眼看出停在哪一步"，
+// 不参与任何业务判断：window.__attachTrace 里是最近 30 条 { t, step }。
+const attachTrace = [];
+function traceAttach(step, extra) {
+  try {
+    attachTrace.push({ t: Date.now(), step, extra: extra === undefined ? '' : String(extra) });
+    if (attachTrace.length > 30) attachTrace.shift();
+  } catch (e) {}
+}
+try { window.__attachTrace = attachTrace; } catch (e) {}
+// 给"可能永远不回来的异步操作"套一层超时。超时抛 __timedOut 标记的错，
+// 让调用方能区分"真失败"和"慢"。
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const e = new Error('timeout: ' + (label || ''));
+      e.__timedOut = true;
+      reject(e);
+    }, ms);
+    promise.then(
+      v => { clearTimeout(timer); resolve(v); },
+      e => { clearTimeout(timer); reject(e); }
+    );
+  });
+}
 function waitCompressDone(ms) {
   if (!imageCompressInFlight) return Promise.resolve();
   const deadline = Date.now() + ms;
@@ -8006,6 +8034,18 @@ async function fitImagesToBudget(body, images) {
   return { images, fitted: false };
 }
 function compressImage(file, maxSize = 1080, quality = 0.82) {
+  // 2026-12-08 夜：解码/编码本身可能永远不回来（手机大图、HEIC、被系统回收的 Image），
+  // 原来没有任何超时，于是 imageCompressInFlight 卡在 >0，整条发送链跟着卡死。
+  return withTimeout(compressImageInner(file, maxSize, quality), COMPRESS_HARD_TIMEOUT_MS, 'compressImage')
+    .catch(err => {
+      if (err && err.__timedOut) {
+        console.warn('图片压缩超时（' + COMPRESS_HARD_TIMEOUT_MS + 'ms），当失败处理', file && file.name);
+        traceAttach('compress-timeout', file && file.name);
+      }
+      throw err;
+    });
+}
+function compressImageInner(file, maxSize, quality) {
   // 2026-12-07：选图这一刻的默认档从 1000/0.70 抬到 1080/0.82。
   // 这一版只是"先压一次、让预览和上传都快点"，真正的体积闸在 fitOneImage（IMG_TIER）。
   // 抬高的理由：先压到 1000/0.70 等于把原始像素永久丢掉，后面再想清晰也没有了；
@@ -8027,6 +8067,10 @@ function compressImage(file, maxSize = 1080, quality = 0.82) {
   });
 }
 function recompressDataUrl(dataUrl, maxSize, quality) {
+  // 同上：canvas 重编码也不许无限等（弱机上一次 1080p 重压偶尔会卡住）。
+  return withTimeout(recompressDataUrlInner(dataUrl, maxSize, quality), COMPRESS_HARD_TIMEOUT_MS, 'recompress');
+}
+function recompressDataUrlInner(dataUrl, maxSize, quality) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -8141,8 +8185,17 @@ async function uploadImageToServer(dataUrl, tries, signal) {
   const cfg = getConfig();
   for (let i = 0; i < tries; i++) {
     try {
+      // 2026-12-08 夜：fetch 原来没有超时。弱网/链路静默时这一趟能挂几分钟，
+      // 而上传计数不落，发送就跟着一起卡。这里给单趟一个硬上限。
+      // 有调用方 signal 时用 AbortSignal.any 合并（Chrome 116+ / Safari 17.4+），
+      // 不支持就退回只看自己的超时（老浏览器也不能因此卡死）。
+      let reqSignal = signal;
+      try {
+        const timeoutSignal = AbortSignal.timeout(UPLOAD_HARD_TIMEOUT_MS);
+        reqSignal = (signal && AbortSignal.any) ? AbortSignal.any([signal, timeoutSignal]) : (signal || timeoutSignal);
+      } catch (e) { /* 不支持 AbortSignal.timeout 就当没有超时，行为退回改动前 */ }
       const res = await fetch(chatMainUrl('/image'), {
-        method: 'POST', headers: chatMainHeaders(cfg), body: JSON.stringify({ dataUrl }), signal
+        method: 'POST', headers: chatMainHeaders(cfg), body: JSON.stringify({ dataUrl }), signal: reqSignal
       });
       if (res.ok) {
         const j = await res.json();
@@ -8154,6 +8207,8 @@ async function uploadImageToServer(dataUrl, tries, signal) {
     } catch (e) {
       // 被主动掐断（发消息了）：确定性结束，不重试也不当失败报警
       if (signal && signal.aborted) return null;
+      // 超时：这一趟放弃，交给上面的重试或 base64 兜底，别无限等
+      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) { traceAttach('upload-abort'); return null; }
       if (i === tries - 1) { console.warn('图片上传失败', e); return null; }
       await new Promise(r => setTimeout(r, 600 * (i + 1)));
     }
@@ -9890,6 +9945,7 @@ textInput.addEventListener('input', () => {
 });
 async function sendMessage() {
   const text = textInput.value.trim();
+  traceAttach('send-enter', 'text=' + text.length + ' att=' + pendingAttachments.length + ' compress=' + imageCompressInFlight);
   // 合体（2026-09-23）：戏中打字「【停】」= 出戏。拦在最前面——往下走会先建气泡、
   // 再进 /send 那条链，这一句就会被当成剧情发出去（还白烧一轮）。
   // 附件不为空时不当口令，免得「【停】+ 一张图」这种组合被悄悄吞掉。
@@ -9903,7 +9959,14 @@ async function sendMessage() {
   if (imageCompressInFlight) await waitCompressDone(COMPRESS_WAIT_MS);
   // J2-reepeat-check：等完复判一次。压缩全失败（图坏了）时这会儿既没字也没附件，
   // 继续往下会发出一条空消息。
-  if (!text && pendingAttachments.length === 0) return;
+  // 2026-12-08 夜：这里原来直接 return —— 不发请求、不报错、界面一动不动。
+  // 带图发送静默卡死三分钟就是从这里静默溜走的。现在必须说一句，且把按钮恢复。
+  if (!text && pendingAttachments.length === 0) {
+    traceAttach('send-abort-empty-after-compress');
+    updateSendBtnState(sendBtn, false, false);
+    showToast('图片还没处理完，稍等一下再点发送', 2500);
+    return;
+  }
   // 阶段 E：还在传的图先等一小会儿——传上去了就发 URL，没传上去就用本地那份
   // 压缩结果走 base64 老路，行为不比现在差。拖久了不如直接发，所以有上限。
   const attImgs = pendingAttachments.filter(a => a.type==='image');
@@ -9913,6 +9976,7 @@ async function sendMessage() {
     // 2026-12-08：禁用会被 renderAttachPreview 的每次重画覆盖（见那边的注释），所以要 attachWaitLock
     // 一起挡；这里再挡一层 Enter 键：本函数往下就会清空附件，重入必然是"又发一条一样的"。
     attachWaitLock = true;
+    traceAttach('wait-uploads-begin', WAIT_PENDING_UPLOADS_MS);
     showToast('图片上传中，稍等一下…', 2000);
     updateSendBtnState(sendBtn, false, false);
     try { await waitPendingUploads(WAIT_PENDING_UPLOADS_MS); }
@@ -9920,6 +9984,7 @@ async function sendMessage() {
   } else if (attachWaitLock) {
     return;
   }
+  traceAttach('send-building', 'imgs=' + attImgs.length);
   const images = attImgs.map(a => a.remoteUrl || a.url);
   const thumbs = attImgs.map(a => a.thumb || '');
   const files  = pendingAttachments.filter(a => a.type==='file').map(a => ({ name:a.name, text:a.text, truncated:a.truncated }));
@@ -9934,7 +9999,9 @@ async function sendMessage() {
   // 它只会拖慢这一轮回复。服务端是原子落盘，中途断不会留半张。
   abortInFlightImageUploads();
   updateSendBtnState(sendBtn, false, false);
+  traceAttach('send-fetching', 'images=' + images.length + ' remote=' + images.filter(isRemoteImg).length);
   await sendChatMain(userMsg, { preWaited: true });
+  traceAttach('send-done');
 }
 sendBtn.addEventListener('click', () => { if (mainGenerating) { if (mainAbortController) mainAbortController.abort(); } else { sendMessage(); } });
 textInput.addEventListener('keydown', e => { if (e.key==='Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendMessage(); } });
