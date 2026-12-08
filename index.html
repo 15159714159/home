@@ -2673,6 +2673,25 @@ marked.setOptions({ breaks: true, renderer: chatRenderer });
 let messages = [];
 let pendingAttachments = [];
 let pendingSubAttachments = [];
+// 2026-12-08：「正在等图片上传完」那段时间。sendMessage 会先禁用发送按钮再等，可上传进度每变一次
+// 都会走 renderAttachPreview 末尾那次重算，把禁用立刻点亮 —— 于是弱网等图的时候按钮是能点的，
+// 再点一次就是同一批附件发两条。这个标志就是给那次重算用的闸。
+let attachWaitLock = false;
+// 2026-12-08：正在 compressImage 的张数（选图那一刻的 canvas 重编码，手机上单张几百 ms
+// 到 1–2s）。sendMessage 统计附件前要等它落 0，否则"选两张、马上按发送"会只带上前一张，
+// 后一张在发送之后才落回输入框 —— 体感就是"我明明选了两张，只发了一张"。
+let imageCompressInFlight = 0;
+const COMPRESS_WAIT_MS = 5000;   // 等压的上限：压完就立刻走，压不完也不赖在这儿
+function waitCompressDone(ms) {
+  if (!imageCompressInFlight) return Promise.resolve();
+  const deadline = Date.now() + ms;
+  return new Promise(resolve => {
+    (function tick() {
+      if (!imageCompressInFlight || Date.now() >= deadline) { resolve(); return; }
+      setTimeout(tick, 60);
+    })();
+  });
+}
 let memory = [];
 let subChats = [];
 let currentSubChatId = null;
@@ -6393,8 +6412,19 @@ function buildPhotoGroup(msg, role, ctx) {
   group.appendChild(host);
   const state = getPhotoStackState(msg);
   const fixedOpen = ctx == null;
+  // 库内部会 filter 掉 src 为空的项，下标会前移；所以自己先按同一规则筛出清单、
+  // 把原始下标一起记着，后面拿它对 <img> 和点图回调，不然会张冠李戴。
+  // src 给**首帧源**（有缩略图就是缩略图），整摞图立刻就有画面；远程由 upgradeImgToRemote
+  // 在后台拉完再换。fallback 保持原样，管的是"远程真失败时退哪儿"。
+  // 截图导出（ctx == null）例外：导出要的是最终画面，不能因为原图还没到就拍进一张 320px 的缩略图。
+  const stackItems = [];
+  msg.images.forEach((u, i) => {
+    const src = ctx == null ? imgSrcOf(msg, i) : imgFirstPaintSrc(msg, i);
+    if (!src) return;
+    stackItems.push({ i, src, fallback: imgFallbackOf(msg, i), alt: '' });
+  });
   const stack = createPhotoStack(host, {
-    images: msg.images.map((src, i) => ({ src: imgSrcOf(msg, i), fallback: imgFallbackOf(msg, i), alt: '' })),
+    images: stackItems.map(it => ({ src: it.src, fallback: it.fallback, alt: it.alt })),
     side: role === 'user' ? 'right' : 'left',
     minCount: 2,          // 2026-12-07：两张也叠（原来是 3，两张会被排成一列，看着像没生效）
     start: state.current,
@@ -6404,9 +6434,14 @@ function buildPhotoGroup(msg, role, ctx) {
     onToggle: open => { if (!fixedOpen) state.open = open; },
     // 点照片看原图（2026-12-03）。库只在"没被滑动、且是当前最上面那张（展开后任意一张）"时回调，
     // 所以左右拨图不会误触；截图导出（fixedOpen）不挂交互。
-    onPhotoClick: fixedOpen ? undefined : (i) => openPhotoViewer(msg, i),
+    // i 是库内部（已过滤）的下标，映射回 msg.images 的下标
+    onPhotoClick: fixedOpen ? undefined : (i) => openPhotoViewer(msg, (stackItems[i] || {}).i != null ? stackItems[i].i : i),
   });
   if (fixedOpen) return group;
+  // 缩略图先顶上（见 upgradeImgToRemote）。库是同步建好全部 <img> 的，按 stackItems 的顺序一一对上。
+  // 必须在 fixedOpen 之后：截图导出要的是最终画面，不该拍进一张糊的占位图。
+  const stackImgs = host.querySelectorAll('.cps-img');
+  for (let k = 0; k < stackImgs.length && k < stackItems.length; k++) upgradeImgToRemote(stackImgs[k], msg, stackItems[k].i);
   // 翻页（左右拨）库不回调，所以在手势落地后统一读一次状态；点按钮那次也顺路记上。
   // 必须是冒泡阶段（库自己的监听挂在 .cps 上，冒泡到 .photo-group 时它已经改完 current），
   // 也不能捕获阶段——那样读到的还是拨之前的那一张。
@@ -6416,6 +6451,62 @@ function buildPhotoGroup(msg, role, ctx) {
   ['pointerup', 'touchend', 'touchcancel', 'click'].forEach(type =>
     group.addEventListener(type, saveState, { passive: true }));
   return group;
+}
+
+/* ============================================================
+渐进加载（2026-12-08）：本地缩略图先顶上，远程大图拉完再换
+------------------------------------------------------------
+消息本来就带 320px 的本地缩略图（离线兜底那套，见 imgFallbackOf）。弱网下一张 165KB
+要好几秒，直接挂远程 src 就是一片空白 —— 先显示缩略图，人立刻能看见拍的是什么；
+远程在后台解码完再换上去，不闪、不重排（两者都是 <img> 的 src，撑开的盒子不变）。
+远程取不到就留着缩略图，不标裂图：缩略图本来就是这张图的合法降级。
+============================================================ */
+// 首帧该挂什么：有本地缩略图、远程又是 http 的，就先挂缩略图（大图交给 upgradeImgToRemote 后台拉）。
+// 其余情形（没有缩略图 / 本来就是 data URL）原样返回 imgSrcOf。
+function imgFirstPaintSrc(msg, i) {
+  const remote = imgSrcOf(msg, i);
+  const thumb = imgFallbackOf(msg, i);
+  return (thumb && isRemoteImg(remote)) ? thumb : remote;
+}
+// 远程原图的加载要等这张图接近视口：长聊里同屏挂着的图可能几十上百张，
+// 一渲染就全去拉 165KB 的原图，弱网下等于把带宽摊薄到每张都更慢（也会绕过
+// <img loading="lazy">，那是当初专门给长聊打的补丁）。缩略图在本地，先挂它不要钱。
+const lazyRemoteObserver = (() => {
+  if (typeof IntersectionObserver !== 'function') return null;
+  const pending = new WeakMap();   // img -> { remote, pre }
+  const start = (img) => {
+    const job = pending.get(img);
+    if (!job) return;
+    pending.delete(img);
+    io.unobserve(img);
+    if (!img.isConnected || img.dataset.remote !== job.remote) return;
+    const pre = new Image();
+    pre.decoding = 'async';
+    pre.onload = () => { if (img.isConnected && img.dataset.remote === job.remote) img.src = job.remote; };
+    pre.onerror = () => {};   // 远程取不到：留着缩略图，不升级、不报错
+    pre.src = job.remote;
+  };
+  // rootMargin 提前一屏开始拉，滚到位时多半已经好了
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting) start(e.target); });
+  }, { rootMargin: '400px 0px' });
+  return {
+    watch(img, remote) {
+      const prev = pending.get(img);
+      if (prev && prev.remote === remote) return;   // 同一张已经在排队，别重复
+      pending.set(img, { remote });
+      io.observe(img);
+    },
+  };
+})();
+function upgradeImgToRemote(img, msg, i) {
+  const remote = imgSrcOf(msg, i);
+  const thumb = imgFallbackOf(msg, i);
+  if (!thumb || !isRemoteImg(remote)) return;   // 没缩略图 / 本来就是本地图：维持原样
+  if (img.dataset.remote === remote) return;    // 已经挂过这一张的升级，别重复起请求
+  img.src = thumb;                              // 先把本地缩略图顶上去（零成本、无网络）
+  img.dataset.remote = remote;
+  if (lazyRemoteObserver) lazyRemoteObserver.watch(img, remote);
 }
 
 /* ============================================================
@@ -6450,13 +6541,24 @@ function openPhotoViewer(msg, index) {
   const remote = imgSrcOf(msg, i);
   const thumb = imgFallbackOf(msg, i);
   photoViewerImg.dataset.fallback = thumb || '';
+  photoViewerImg.dataset.remote = remote || '';
   photoViewerImg.onerror = () => {
     const fb = photoViewerImg.dataset.fallback || '';
     if (fb && photoViewerImg.src !== fb) { photoViewerImg.dataset.fallback = ''; photoViewerImg.src = fb; return; }
     showToast('这张图取不到了');
     closePhotoViewer();
   };
-  photoViewerImg.src = remote;
+  // 2026-12-08：先给缩略图，原图后台拉完再换 —— 弱网点开一张 165KB 的图原来是一片白等好几秒。
+  // 缩略图本身就在本地，是这张图的合法降级，不会出现"点开是裂图"。
+  photoViewerImg.src = (thumb && isRemoteImg(remote)) ? thumb : remote;
+  if (thumb && isRemoteImg(remote)) {
+    const big = new Image();
+    big.decoding = 'async';
+    big.onload = () => {
+      if (photoViewerEl.classList.contains('show') && photoViewerMsg === msg && photoViewerIdx === i) photoViewerImg.src = remote;
+    };
+    big.src = remote;
+  }
   // 张数只在多图时显示，单图不画蛇添足
   photoViewerCount.textContent = msg.images.length > 1 ? `${i + 1} / ${msg.images.length}` : '';
   photoViewerEl.classList.add('show');
@@ -6886,7 +6988,9 @@ function buildMsgRow(msg, ctx, prevMsg, nextMsg, prevWasFirstInRun) {
       const single = document.createElement('div'); single.className = 'photo-single';
       const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async';
       attachImgFallback(img, imgFallbackOf(msg, 0));
-      img.src = imgSrcOf(msg, 0);
+      // 有缩略图就先挂缩略图、远程后台拉；截图导出（ctx == null）仍直接挂原图（见上）
+      img.src = ctx == null ? imgSrcOf(msg, 0) : imgFirstPaintSrc(msg, 0);
+      if (ctx != null) upgradeImgToRemote(img, msg, 0);
       single.appendChild(img);
       // 点开看原图（2026-12-03）。截图导出（ctx == null）时没有交互语义，不挂。
       // 多选态里整行点击已经归 setupSelectDelegation（选中），这里主动让开，免得一次点击做两件事。
@@ -7871,15 +7975,34 @@ function approxBodyBytes(obj) {
 async function fitImagesToBudget(body, images) {
   if (!images || !images.length) return { images, fitted: true };
   if (approxBodyBytes(body) <= IMAGE_SEND_BUDGET) return { images, fitted: true };
+  // 2026-12-08：每档都是"把所有图重压一遍"。已经小到份额以内（预算 ÷ 张数）的图不必跟着重压——
+  // 两张图一张大一张小时，省掉的是整整一半的 canvas 解码+编码，弱网兜底那几百毫秒就出在这里。
+  // 判据用 data URL 字符数，与 approxBodyBytes 的 ASCII 口径一致。
+  // 单图不启用（份额就等于整个预算，会把"图本来就没超、是文字把 body 撑爆"的情形也跳过，
+  // 于是每档都不压、最后判"太大了"拒发——比原来更差）。只有多图才按张均分。
+  const perImageShare = images.length > 1 ? Math.floor(IMAGE_SEND_BUDGET / images.length) : 0;
   for (const tier of IMG_TIER) {
     try {
       const next = await Promise.all(images.map(u =>
-        (typeof u === 'string' && u.startsWith('data:image')) ? recompressDataUrl(u, tier.maxSize, tier.quality) : Promise.resolve(u)
+        (typeof u === 'string' && u.startsWith('data:image') && u.length > perImageShare)
+          ? recompressDataUrl(u, tier.maxSize, tier.quality) : Promise.resolve(u)
       ));
       const trial = Object.assign({}, body, { images: next });
       if (approxBodyBytes(trial) <= IMAGE_SEND_BUDGET) return { images: next, covered: tier, fitted: true };
     } catch (e) { /* 单张压不动就试下一档 */ }
   }
+  // FULL-PASS-FALLBACK：上面几档因为"跳过已经够小的图"可能没把某张小图再压，于是塞不进。
+  // 走到这里说明要判拒发了，那就把**所有图**按最后一档重压一遍再判一次——保证
+  // "本来能塞进去就一定塞进去"，不因为省那一次重压而多弹一次"太大了"。
+  try {
+    const deepest = IMG_TIER[IMG_TIER.length - 1];
+    const all = await Promise.all(images.map(u =>
+      (typeof u === 'string' && u.startsWith('data:image'))
+        ? recompressDataUrl(u, deepest.maxSize, deepest.quality) : Promise.resolve(u)
+    ));
+    const trialAll = Object.assign({}, body, { images: all });
+    if (approxBodyBytes(trialAll) <= IMAGE_SEND_BUDGET) return { images: all, covered: deepest, fitted: true };
+  } catch (e) { /* 压不动就按拒发处理 */ }
   return { images, fitted: false };
 }
 function compressImage(file, maxSize = 1080, quality = 0.82) {
@@ -8004,15 +8127,22 @@ async function fitOneImage(dataUrl, budgetBytes) {
 }
 function makeThumb(dataUrl) { return recompressDataUrl(dataUrl, IMG_THUMB_MAX, 0.6).catch(() => ''); }
 
+// 还在飞的上传（每项一个 AbortController）。发消息时统一掐掉，见 abortInFlightImageUploads。
+const activeImageUploads = new Set();
+function abortInFlightImageUploads() {
+  for (const c of activeImageUploads) { try { c.abort(); } catch (e) {} }
+  activeImageUploads.clear();
+}
+
 // 上传单张图。成功 { id, url }；失败 null（调用方据此回退到 base64 老路）。
 // 4xx 是确定性失败（图太大 / 格式不对），重试没有意义，直接放弃。
-async function uploadImageToServer(dataUrl, tries) {
+async function uploadImageToServer(dataUrl, tries, signal) {
   tries = tries || 3;
   const cfg = getConfig();
   for (let i = 0; i < tries; i++) {
     try {
       const res = await fetch(chatMainUrl('/image'), {
-        method: 'POST', headers: chatMainHeaders(cfg), body: JSON.stringify({ dataUrl })
+        method: 'POST', headers: chatMainHeaders(cfg), body: JSON.stringify({ dataUrl }), signal
       });
       if (res.ok) {
         const j = await res.json();
@@ -8022,6 +8152,8 @@ async function uploadImageToServer(dataUrl, tries) {
       if (res.status >= 400 && res.status < 500) return null;
       throw new Error('HTTP ' + res.status);
     } catch (e) {
+      // 被主动掐断（发消息了）：确定性结束，不重试也不当失败报警
+      if (signal && signal.aborted) return null;
       if (i === tries - 1) { console.warn('图片上传失败', e); return null; }
       await new Promise(r => setTimeout(r, 600 * (i + 1)));
     }
@@ -8031,10 +8163,13 @@ async function uploadImageToServer(dataUrl, tries) {
 
 // 正在上传的张数（串行上传，所以最多 1，但按通用写法维护）。
 // 发送那一刻如果还有图在传，等它一小会儿再决定走 URL 还是退回 base64。
-// 2026-12-08：等待上限 6s → 15s。上传预算抬到 220KB 后单张 165KB，弱网 10–20KB/s 要
-// 8–16s 才能传完；只等 6s 会白白退回 base64，再被 110KB 兜底预算挡下来（弹"太大了"）。
-// 多等的这几秒不会白等：图传完了就是 URL，发消息那趟只有几十字节。
-const WAIT_PENDING_UPLOADS_MS = 15000;
+// 2026-12-08：等待上限 6s → 15s → 8s。
+//   抬到 15s 是为了让 165KB 一张的图在弱网（10–20KB/s，8–16s）有机会传完，走 URL 那条快路；
+//   但代价是**发消息这一下要干等 15s**，期间请求都还没出门（体感就是"发消息卡卡的"）。
+//   而且两张图是串行的，等到第二张还得再等一遍，15s 反而不够、白等。
+//   现在压回 8s：等不到就走 base64 兜底那条（档位链已经加深到 480/0.40，不会弹"太大了"），
+//   宁可弱网那一次糊一点，也不让每次发图都先罚站 15 秒。
+const WAIT_PENDING_UPLOADS_MS = 8000;
 let imageUploadsInFlight = 0;
 function waitPendingUploads(ms) {
   if (!imageUploadsInFlight) return Promise.resolve();
@@ -8056,10 +8191,19 @@ async function uploadPendingAttachment(att, renderFn) {
     const fit = await fitOneImage(att.url, IMG_UPLOAD_BUDGET);
     att.url = fit.dataUrl; att.fits = fit.fits;
     renderFn();
-    const j = await uploadImageToServer(att.url);
+    // 2026-12-08：缩略图和上传**并行**。原来缩略图串在"上传成功之后"，一张图等于先等上传
+    // 8–16s、再等一次 canvas 重编码，才轮到下一张 —— 两张图就是两条长尾叠在一起。
+    // 缩略图只依赖 att.url（上面已经定型），跟上传没有先后关系。
+    const thumbP = makeThumb(att.url).catch(() => '');
+    // 这一趟可被 abortInFlightImageUploads 掐断（发消息时别再占着上行跟回复抢带宽）
+    const uploadCtl = new AbortController();
+    activeImageUploads.add(uploadCtl);
+    let j;
+    try { j = await uploadImageToServer(att.url, undefined, uploadCtl.signal); }
+    finally { activeImageUploads.delete(uploadCtl); }
     if (!j) { att.status = 'failed'; renderFn(); return; }
     att.id = j.id; att.remoteUrl = j.url; att.status = 'ready';
-    const thumb = await makeThumb(att.url);
+    const thumb = await thumbP;
     if (thumb) { att.thumb = thumb; idbThumbPut(j.id, thumb); }
     renderFn();
   } catch (e) {
@@ -8196,8 +8340,10 @@ function renderAttachPreview() {
   });
   // 2026-12-07：发送按钮的可用状态以前只由 textInput 的 input 事件更新，所以「只挂图不打字」
   // 按钮一直是灰的、点不动（Enter 能用，但没人知道）。挂附件 / 删附件也必须重算一次。
+  // 2026-12-08：等上传期间（attachWaitLock）也不碰——上传每推进一格都会调本函数重画，
+  // 在这里重算就等于把 sendMessage 刚按下的禁用又点亮，见 attachWaitLock 的注释。
   // mainGenerating 期间不碰：那会儿按钮是「停止」，不能被这里改回「发送」。
-  if (!mainGenerating && typeof updateSendBtnState === 'function') {
+  if (!mainGenerating && !attachWaitLock && typeof updateSendBtnState === 'function') {
     updateSendBtnState(sendBtn, false, textInput.value.trim().length > 0 || pendingAttachments.length > 0);
   }
 }
@@ -8216,16 +8362,25 @@ function renderSubAttachPreview() {
 }
 async function handleAttachFiles(files, pendingArr, renderFn, onUpload) {
   let attachedImages = 0;
+  // 2026-12-08：两段式。原来"压一张 → push → await 上传完 → 才轮到下一张"，而上传一张
+  // 弱网要 8–16s，所以选了两张只会先出现一张（第二张连预览都还没画）—— 体感就是"我明明
+  // 选了两张，只加载出一张"。现在先把所有图压完、全部进预览，再统一串行上传：
+  // 预览立刻齐，上传慢只慢在角标上；发消息时发的是本地那份，不会漏图。
+  const queuedImages = [];
   for (const file of files) {
     if (file.type.startsWith('image/')) {
       if (attachedImages >= MAX_SEND_IMAGES) { showToast(`一条消息最多 ${MAX_SEND_IMAGES} 张图，多了发不出去，剩下的分条发吧`, 3500); continue; }
       try {
-        const compressed = await compressImage(file);
+        // 压缩期间挂个计数，sendMessage 会等它（见 imageCompressInFlight）。
+        // 只统计主聊天这一路：副聊天是 base64 直发，跟主聊天发送没有先后关系，
+        // 算进来只会让"副聊天选四张大图时主聊天发一句话"白等。
+        if (onUpload) imageCompressInFlight++;
+        let compressed;
+        try { compressed = await compressImage(file); }
+        finally { if (onUpload) imageCompressInFlight--; }
         const att = { type:'image', url: compressed, name:file.name, id:'', remoteUrl:'', thumb:'', status:'local', fits:true };
         pendingArr.push(att); attachedImages++; renderFn();
-        // 主聊天传了 onUpload → 选完就传（阶段 E）；副聊天不传 → 保持 base64 直发，行为一字不变。
-        // 一张一张串行：弱网下并发只会让几趟互相抢带宽，每趟都更慢、更容易撞超时。
-        if (onUpload) await uploadPendingAttachment(att, renderFn);
+        queuedImages.push(att);
       }
       catch(err) { console.error('图片压缩失败', err); showToast('这张图片处理失败了，换一张试试', 3000); }
     } else if (isTextReadableFile(file)) {
@@ -8240,6 +8395,16 @@ async function handleAttachFiles(files, pendingArr, renderFn, onUpload) {
       pendingArr.push({ type:'file', name:file.name });
       renderFn();
       showToast('该文件类型暂不支持读取内容，仅作为附件名附加', 3000);
+    }
+  }
+  // 第二段：串行上传（主聊天才有 onUpload；副聊天不传 → 保持 base64 直发，行为一字不变）。
+  // 仍然一张一张串行：弱网下并发只会让几趟互相抢带宽，每趟都更慢、更容易撞超时。
+  // 上传前确认这张还挂在 pendingArr 上——期间用户可能已经点了发送，那一下会清空附件，
+  // 图已经随消息用本地那份发出去了，再传只是白烧上行、还会和回复抢带宽。
+  if (onUpload) {
+    for (const att of queuedImages) {
+      if (pendingArr.indexOf(att) === -1) continue;
+      await uploadPendingAttachment(att, renderFn);
     }
   }
 }
@@ -8335,13 +8500,18 @@ document.getElementById('checklistToggleBtn').addEventListener('click', () => {
   openChecklistSheet();
 });
 fileInputHidden.addEventListener('change', async e => {
-  await handleAttachFiles(Array.from(e.target.files), pendingAttachments, renderAttachPreview, true);
+  // COPY-FILES-THEN-CLEAR：先把 files 拷成数组、立刻把 value 清掉，再去处理。
+  // 处理里有压缩和串行上传（弱网一张 8–16s），value 挂着不放的话这段时间再选同一批图
+  // 浏览器不触发 change，图会静默进不来。
+  const picked = Array.from(e.target.files);
   fileInputHidden.value = '';
+  await handleAttachFiles(picked, pendingAttachments, renderAttachPreview, true);
 });
 setupComposerPanels('sub', document.getElementById('subPlusBtn'), document.getElementById('subEmojiToggleBtn'), subFileInputHidden, document.getElementById('subchatTextInput'));
 subFileInputHidden.addEventListener('change', async e => {
-  await handleAttachFiles(Array.from(e.target.files), pendingSubAttachments, renderSubAttachPreview);
+  const picked = Array.from(e.target.files);
   subFileInputHidden.value = '';
+  await handleAttachFiles(picked, pendingSubAttachments, renderSubAttachPreview);
 });
 function dismissKeyboardOnBlankTap(scrollEl, textInputEl, which) {
   scrollEl.addEventListener('pointerdown', e => {
@@ -9322,7 +9492,7 @@ function buildSpicyBookclubRequestFields(cfg) {
 }
 // 发送主聊天用户消息：本地已经乐观渲染过 userMsg（sendMessage 里），这里把同一个 id/createdAt
 // 带给后端，让云端最终落地的用户消息跟本地气泡是同一条，quote/删除/切版本等操作不会因为id不一致而失灵。
-async function sendChatMain(userMsg) {
+async function sendChatMain(userMsg, opts) {
   const cfg = getConfig();
   if (!cfg.chatServiceKey) { showToast('请先在 Space 页填写聊天服务密钥'); return; }
   // 回合时间轴的五个落点，全部相对这一行（= 用户按下发送）。落盘在 done 分支和 finally 兜底，
@@ -9382,7 +9552,11 @@ async function sendChatMain(userMsg) {
       // 一条路上主动把提示掐掉，带图回合从压图到真正开工全程零提示。
       gen.onWait();
       // 阶段 E：还有图没拿到远端 URL 就再等一小会儿（选完图立刻按发送时，上传多半还没跑完）
-      if (body.images.some(u => !isRemoteImg(u))) await waitPendingUploads(WAIT_PENDING_UPLOADS_MS);
+      // 2026-12-08：sendMessage 那边已经等过一轮了，而进到这里时 body.images 早就定型
+      // （userMsg.images = att.remoteUrl || att.url 的快照），再等也不可能把它变成 URL——
+      // 只会白罚站最多 8s。所以带 opts.preWaited 进来时直接跳过；万一以后有别处直接调本函数，
+      // 没有这个标志就还是老行为（等一轮），不静默改语义。
+      if (!(opts && opts.preWaited) && body.images.some(u => !isRemoteImg(u))) await waitPendingUploads(WAIT_PENDING_UPLOADS_MS);
       if (body.images.every(isRemoteImg)) {
         // 全部在服务器上：body 只剩几十字节的 URL，一趟几十毫秒，预算闸没有意义，直接发
         gen.onWait();
@@ -9400,7 +9574,7 @@ async function sendChatMain(userMsg) {
         const urow = chatScroll.querySelector(`[data-msg-id="${userMsg.id}"]`);
         if (urow) urow.remove();
         persistMessages();
-        pendingAttachments = pendingAttachments.concat((userMsg.images || []).map(u => ({ type: 'image', url: u, name: '' })));
+        pendingAttachments.push(...(userMsg.images || []).map(u => ({ type: 'image', url: u, name: '' })));   // 原地追加，别换引用
         renderAttachPreview();
         showToast('这几张图太大了，网络传不动。拆成一条一张分开发吧（图片已经放回输入框）', 5000);
         return;
@@ -9722,16 +9896,29 @@ async function sendMessage() {
   if (pendingAttachments.length === 0 && typeof rpIsExitCue === 'function' && rpIsExitCue(text)) {
     textInput.value = ''; textInput.style.height = 'auto'; rpExit(); return;
   }
+  if (!text && pendingAttachments.length === 0 && !imageCompressInFlight) return;
+  // 2026-12-08：先把还在 compressImage 的图等完，再统计附件。理由见 imageCompressInFlight：
+  // 不等的话第二条图还没入列，这条消息就只带上一张（用户会说"我选了两张只发了一张"）。
+  // 有上限，且绝大多数情况这个计数早就是 0，等于不花时间。
+  if (imageCompressInFlight) await waitCompressDone(COMPRESS_WAIT_MS);
+  // J2-reepeat-check：等完复判一次。压缩全失败（图坏了）时这会儿既没字也没附件，
+  // 继续往下会发出一条空消息。
   if (!text && pendingAttachments.length === 0) return;
-  // 阶段 E：还在传的图先等一小会儿（最多 6s）——传上去了就发 URL，没传上去就用本地那份
+  // 阶段 E：还在传的图先等一小会儿——传上去了就发 URL，没传上去就用本地那份
   // 压缩结果走 base64 老路，行为不比现在差。拖久了不如直接发，所以有上限。
   const attImgs = pendingAttachments.filter(a => a.type==='image');
-  if (attImgs.some(a => a.status === 'uploading')) {
+  if (!attachWaitLock && attImgs.some(a => a.status === 'uploading')) {
     // 等的时候**禁用**发送按钮：不能让它看起来可点——再点一下会带着同一批附件
     // 重入一次 sendMessage，发出去两条一样的消息。
+    // 2026-12-08：禁用会被 renderAttachPreview 的每次重画覆盖（见那边的注释），所以要 attachWaitLock
+    // 一起挡；这里再挡一层 Enter 键：本函数往下就会清空附件，重入必然是"又发一条一样的"。
+    attachWaitLock = true;
     showToast('图片上传中，稍等一下…', 2000);
     updateSendBtnState(sendBtn, false, false);
-    await waitPendingUploads(WAIT_PENDING_UPLOADS_MS);
+    try { await waitPendingUploads(WAIT_PENDING_UPLOADS_MS); }
+    finally { attachWaitLock = false; }
+  } else if (attachWaitLock) {
+    return;
   }
   const images = attImgs.map(a => a.remoteUrl || a.url);
   const thumbs = attImgs.map(a => a.thumb || '');
@@ -9742,9 +9929,12 @@ async function sendMessage() {
   quotedMain = null; renderQuoteBar('main');
   messages.push(userMsg); persistMessages(); appendMessage(userMsg);
   textInput.value = ''; textInput.style.height = 'auto';
-  pendingAttachments = []; renderAttachPreview();
+  pendingAttachments.length = 0; renderAttachPreview();
+  // 这一批图已经随消息发出去了（URL 或本地压缩那份），还在飞的上传就掐掉：
+  // 它只会拖慢这一轮回复。服务端是原子落盘，中途断不会留半张。
+  abortInFlightImageUploads();
   updateSendBtnState(sendBtn, false, false);
-  await sendChatMain(userMsg);
+  await sendChatMain(userMsg, { preWaited: true });
 }
 sendBtn.addEventListener('click', () => { if (mainGenerating) { if (mainAbortController) mainAbortController.abort(); } else { sendMessage(); } });
 textInput.addEventListener('keydown', e => { if (e.key==='Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendMessage(); } });
@@ -9775,7 +9965,7 @@ async function sendSubChatMessage() {
   quotedSub = null; renderQuoteBar('sub');
   sc.messages.push(userMsg); persistSubChats(); appendSubChatMessage(userMsg);
   subchatTextInput.value = ''; subchatTextInput.style.height = 'auto';
-  pendingSubAttachments = []; renderSubAttachPreview();
+  pendingSubAttachments.length = 0; renderSubAttachPreview();
   updateSendBtnState(subchatSendBtn, false, false);
   await callSubChatAPI();
 }
