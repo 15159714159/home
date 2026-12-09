@@ -86,16 +86,21 @@ const CLIENT_ID = (navigator.userAgent.includes('Mobile') ? 'mobile' : 'desktop'
 // 服务端命中时只回 { unchanged:true, updated_at }（几十字节），**不带 data.data**；
 // 所以调用方必须能容忍 data 不是消息数组——凡是需要真消息体的地方一律不许传 since。
 // 尾窗（2026-10-12，服务端 69125c7）：opts.tailCount=K 时服务端只回最后 K 条 + partial:true + total。
-// **只在 since 非空时才带**——没有版本号的拉取（首屏、409 冲突分支、失败重试）必须是全量对账；
 // K 必须是 1..200 的整数（和服务端判据一致，越界我们这边就不发）。老服务端忽略这个字段 = 全量。
+//
+// 2026-12-09 事故修复：tailCount **不再要求 since 非空**。
+// 原设计让首屏走全量对账，可是 chats-main 已经长到 27.5 MB，而手机移动网络实测只有
+// 0.05 MB/s —— 首屏那一根 chat-sync 要挂 9~10 分钟（Caddy 日志里实测 504，duration
+// 7264 秒）。这根大下载在飞的整段时间里把同一条链路占满，/chat-main/send 的首字节被
+// 挤到 32 秒之后（本机复现），表现就是"消息发出去 AI 收不到"、自动唤醒也一起哑掉。
+// 服务端本来就支持"没有 since 也带 tailCount"（返回 partial:true + total），
+// 所以这里放开限制：谁要尾窗谁自己传，首屏传了就是 0.22 MB（125 倍差距）。
 export async function getChat(kind, opts) {
   const body = { kind };
   const since = opts && typeof opts.since === 'string' ? opts.since.trim() : '';
-  if (since) {
-    body.since = since;
-    const k = opts.tailCount;
-    if (kind === 'main' && Number.isInteger(k) && k >= 1 && k <= 200) body.tailCount = k;
-  }
+  if (since) body.since = since;
+  const k = opts && opts.tailCount;
+  if (kind === 'main' && Number.isInteger(k) && k >= 1 && k <= 200) body.tailCount = k;
   return api('/chat-sync', body);
 }
 export async function upsertChat(kind, data, expectedUpdatedAt) {

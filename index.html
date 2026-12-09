@@ -5178,15 +5178,28 @@ async function initChatSync(attempt = 0) {
     setTimeout(() => initChatSync(attempt + 1), Math.min(2000 * Math.pow(2, attempt), 60000));
   };
   try {
-    const { data: mainRow, error } = await window.supabaseChats.getChat('main');
+    // 2026-12-09 事故修复：首屏也只要尾窗（MAIN_TAIL_COUNT 条），不再整包全量拉。
+    // 原设计"首屏必须全量对账"在 chats-main 长到 27.5 MB 之后变成了事故本身：一条 chat-sync
+    // 在手机网络上要挂 9~10 分钟（Caddy 日志里出现 504，duration 7264 秒），这段时间把链路占满，
+    // /chat-main/send 的首字节被挤到 32 秒之后 —— 用户看到的就是"消息发出去 AI 收不到"，
+    // 自动唤醒也一起被饿死。服务端本来支持"没有 since 也带 tailCount"，尾窗只有 0.22 MB。
+    const { data: mainRow, error } = await window.supabaseChats.getChat('main', { tailCount: MAIN_TAIL_COUNT });
     if (error) { console.warn('Supabase聊天记录状态检查失败，稍后重试', error); retry(); return; }
+    // 尾窗行（partial:true）：只有最后 MAIN_TAIL_COUNT 条，必须走 mergeCloudTailIntoLocal 拼到本地历史上；
+    // 拼不上（null）时**保持本地不变**，绝不能把 messages 赋值成 null。
     if (mainRow && Array.isArray(mainRow.data)) {
       // 阶段 3：把「合并前本机序列」和「合并结果」显式留下来，只喂给紧随其后的播种检查。
       // 这两句不改变 initChatSync 的任何行为——合并、过滤、落盘的顺序与赋值对象与改动前逐字一致。
       const mainSeqBefore = messages.map(m => m.id);
       const mergedMain = mergeCloudTailIntoLocal(messages, mainRow.data);
-      messages = mergedMain; messages = filterDeletedLocally(messages); persistMessagesNow();
-      seedMainChatVersionOnce(mainRow, mergedMain, mainSeqBefore);
+      if (mergedMain === null) {
+        // 云端尾窗跟本机历史完全无交集（本机落后太多 / 换过账号）：这一份不消费，
+        // 也不覆盖本地，等 5s 轮询带自己那份去收敛（轮询也是尾窗，不会再拉 27MB）。
+        console.warn('首屏尾窗与本地历史无交集，本次不合并（本地未改动）');
+      } else {
+        messages = filterDeletedLocally(mergedMain); persistMessagesNow();
+        seedMainChatVersionOnce(mainRow, mergedMain, mainSeqBefore);
+      }
     }
     subscribeMainChatOnce();
     await refreshSubChatsFromSupabase();
