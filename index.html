@@ -5300,7 +5300,13 @@ const MAIN_TAIL_COUNT = 100;
 // 尾窗行的锚点（窗口第一条）在本地找不到：窗口比"本机落后的条数"短（别处一口气多了 >100 条）、
 // 或锚点在本地被删了。此时**不许**走 mergeCloudTailIntoLocal 的「按本地末条重新对齐」回退——
 // 那条回退是为全量快照写的，拿 100 条窗口去对会把窗口里已有的几条重复拼进去。
-// 改成无 tailCount 全量拉一次再走原有路径；全量行不带 partial，所以不会再进这个分支。
+//
+// 2026-12-09 事故修复：这里原来拉的是**无 tailCount 的全量**（27.5 MB）。移动网络实测
+// 0.05 MB/s ⇒ 这一根要挂 9 分钟，还把 /chat-main/send 的第一帧挤到 32 秒之后。
+// 现在改成服务端允许的最大尾窗（200 条，约 0.4 MB，和全量是同一个「最新一段」语义）——
+// 拿到的仍然是 partial 行；万一锚点还是不匹配，in-flight 守卫会让它自然停下，
+// 由下一根 5s 轮询继续收敛（轮询也是尾窗，不会再拉 27 MB）。
+const MAIN_FALLBACK_TAIL_COUNT = 200;
 let mainFullPullInFlight = false;
 async function pullFullMainAfterPartialMiss() {
   if (mainFullPullInFlight) return;
@@ -5308,15 +5314,15 @@ async function pullFullMainAfterPartialMiss() {
   if (!c || typeof c.getChat !== 'function') return;
   mainFullPullInFlight = true;
   try {
-    console.warn('尾窗锚点在本地缺失，改拉一次全量主聊天');
-    const { data: full, error } = await c.getChat('main');
+    console.warn('尾窗锚点在本地缺失，改拉一次更大的尾窗主聊天');
+    const { data: full, error } = await c.getChat('main', { tailCount: MAIN_FALLBACK_TAIL_COUNT });
     if (error || !full || !Array.isArray(full.data)) return;
     const consumed = applyCloudMainUpdate(full);
     // 吃掉了才推进去重键：下一根轮询就能带 since 命中 unchanged。没吃掉（回合中被 park 等）键不动，
-    // 之后第一根 tick 会重新来过——多一次全量，不丢内容。
+    // 之后第一根 tick 会重新来过——多一份尾窗，不丢内容。
     if (consumed !== false && full.updated_at && typeof c.seedMainChatVersion === 'function') c.seedMainChatVersion(full.updated_at);
   } catch (e) {
-    console.warn('尾窗锚点缺失后的全量拉取失败（下一根轮询会重试）', e);
+    console.warn('尾窗锚点缺失后的补拉失败（下一根轮询会重试）', e);
   } finally { mainFullPullInFlight = false; }
 }
 // 「当前是不是有回合在跑」——⑨ 的判定入口，给 supabase.js 的 pollMainChat 用。
