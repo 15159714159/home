@@ -10005,9 +10005,13 @@ async function notifyChecklistDue(rows) {
   const inline = title + '：' + body.replace(/\n/g, ' ');
   if (!checklistNotifyAllowed()) {
     showToast(inline, 5000);
-    if (typeof Notification !== 'undefined' && Notification.permission === 'denied' && !checklistNotifyHintShown) {
+    // 没弹系统通知就说明白为什么，否则用户以为功能没做。只在第一次提示，别每次到点都吵。
+    if (typeof Notification !== 'undefined' && !checklistNotifyHintShown) {
       checklistNotifyHintShown = true;
-      showToast('通知权限被拒，去 设置 → 通知 里打开', 5000);
+      const why = Notification.permission === 'denied'
+        ? '通知被拒了，去 设置 → 通知 里打开'
+        : '要把这个页面"添加到主屏幕"打开，并在设置里开启推送，才弹得出系统通知';
+      setTimeout(() => showToast(why, 6000), 800);
     }
     return;
   }
