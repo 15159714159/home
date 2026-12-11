@@ -72,6 +72,12 @@ export async function getDiaries(author, limit = 20) {
   const filtered = author ? rows.filter(d => d.author === author) : rows;
   return { data: filtered, error: null };
 }
+// 2026-12-11：日记星标写回。原来卡片的 ☆ 只翻本地 fav，后端 starred 字段
+// 一刷新就把本地覆盖回去（看着像点了没用）；然竣 diary_star 标的星 ao 也取消不掉。
+export async function setStarred(id, starred) {
+  return api('/diaries', { action: 'star', id, starred });
+}
+
 export async function addComment(diaryId, comment) {
   return { data: null, error: { message: '评论功能暂不可用' } };
 }
@@ -258,7 +264,7 @@ export async function claimDueChecklistAlarms(nowMs) {
 
 // 主脚本是非 module 的经典 <script>，无法 import 本文件；挂到 window 上供其调用
 window.supabaseMemory = { addMemory, getMemories, searchMemories, updateMemory, deleteMemory, updateDecay };
-window.supabaseDiary = { addDiary, getDiaries, addComment };
+window.supabaseDiary = { addDiary, getDiaries, addComment, setStarred };
 window.supabaseChats = { getChat, upsertChat, subscribeMainChat, startMainChatPoll, stopMainChatPoll, seedMainChatVersion, getMainChatVersion };
 window.supabaseChecklist = { getChecklist, addChecklistItem, updateChecklistItem, deleteChecklistItem, claimDueChecklistAlarms };
 window.supabaseAiConfig = { upsertAiConfig };

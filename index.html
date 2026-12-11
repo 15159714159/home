@@ -4751,7 +4751,10 @@ function supabaseRowToDiaryItem(row) {
 async function refreshDiariesFromSupabase() {
   if (!window.supabaseDiary) return;
   try {
-    const { data, error } = await window.supabaseDiary.getDiaries(null, 200);
+    // 2026-12-11：原来写死 200，而日记已经有 222 篇 —— 最老的 22 篇（七月～八月初）在
+    // 这里被截掉，聊天端根本看不到。后端 getDiaries 按时间倒序 slice，所以丢的是最旧的。
+    // 提高到 500（后端 diaryStore 的 ROW_CAP 也是 5000，够用很久）；真到极限再加分页。
+    const { data, error } = await window.supabaseDiary.getDiaries(null, 500);
     if (error) { console.warn('Supabase日记拉取失败，使用本地缓存', error); return; }
     if (!Array.isArray(data)) return;
     const bySbId = new Map();
@@ -4762,6 +4765,13 @@ async function refreshDiariesFromSupabase() {
         localMatch.text = row.content || localMatch.text;
         localMatch.mood = row.mood || localMatch.mood;
         localMatch.comments = Array.isArray(row.comments) ? row.comments : localMatch.comments;
+        // 2026-12-11：这两行不能漏。上一版只回填 text/mood/comments，
+        // 而第二次打开页面时本地行全都带 sbId、全走这条分支 —— 结果 title 和 fav
+        // 保持本地旧值（空），**标题和星星整个消失**。只有"关掉再打开"才复现。
+        // title 以服务端为准（迁移补的、diary_edit 改的都在那边）；
+        // fav 同理：星标现在后端是唯一真相（前端点击会写回，见 favBtn）。
+        if (row.title !== undefined) localMatch.title = row.title || localMatch.title || '';
+        if (row.starred !== undefined) localMatch.fav = !!row.starred;
         return localMatch;
       }
       return supabaseRowToDiaryItem(row);
@@ -7425,7 +7435,19 @@ function buildDiaryCard(d) {
   const moodBtn = document.createElement('button'); moodBtn.className = 'diary-action-btn'; moodBtn.textContent = '☺'; moodBtn.title = '选择心情章';
   moodBtn.addEventListener('click', () => openEmojiPanel(d.id));
   const favBtn = document.createElement('button'); favBtn.className = 'diary-action-btn' + (d.fav ? ' fav-on' : ''); favBtn.textContent = d.fav ? '★' : '☆';
-  favBtn.addEventListener('click', () => { d.fav = !d.fav; persistDiaries(); renderDiaries(); });
+  favBtn.addEventListener('click', () => {
+    // 2026-12-11：先乐观更新（点了立刻有反馈），再写回后端；失败就翻回来并提示。
+    // 后端 starred 是新字段，走 /chat-main/diaries 的 action='star'。
+    const next = !d.fav;
+    d.fav = next; persistDiaries(); renderDiaries();
+    const target = diaries.find(x => x.id === d.id);
+    const revert = () => { if (target) { target.fav = !next; persistDiaries(); renderDiaries(); } };
+    if (window.supabaseDiary && window.supabaseDiary.setStarred && d.sbId) {
+      window.supabaseDiary.setStarred(d.sbId, next)
+        .then(({ error }) => { if (error) { revert(); showToast('标星没存上，稍后再试'); } })
+        .catch(() => { revert(); showToast('标星没存上，稍后再试'); });
+    }
+  });
   const moreBtn = document.createElement('button'); moreBtn.className = 'diary-action-btn diary-more-btn'; moreBtn.textContent = '⋯';
   moreBtn.addEventListener('click', () => openDiaryMoreMenu(d, moreBtn));
   actions.appendChild(moodBtn); actions.appendChild(favBtn); actions.appendChild(moreBtn); head.appendChild(actions);
@@ -7607,7 +7629,13 @@ function switchPage(pageName) {
   document.getElementById('topbar').style.display          = (pageName === 'log' || pageName === 'kaleidoscope') ? 'none' : 'block';
   closeComposerPanels('main'); closeComposerPanels('sub');
   if (pageName !== 'space') modelDropdown.style.display = 'none';
-  if (pageName === 'diary') { renderPlans(); renderDiaries(); }
+  if (pageName === 'diary') {
+    renderPlans(); renderDiaries();
+    // 2026-12-11：然竣在私人时间用 diary_write 写的日记只落在后端 data-local/diaries.json，
+    // 这个标签页原本只在**页面加载时**拉一次云端，所以他新写的要手动刷新才出现。
+    // 进日记页时补拉一次（不 await：先用本地缓存立刻渲染，云端回来再补一次 renderDiaries）。
+    refreshDiariesFromSupabase();
+  }
   if (pageName === 'space') { refreshTokenEstimate(); renderCacheUsage(); renderTurnTimings(); loadChatSettings(); loadOmbreModelConfig(); }
   if (pageName === 'vocab') { vocabOnEnterPage(); }
   if (pageName === 'kaleidoscope') { kldOnEnter(); }
