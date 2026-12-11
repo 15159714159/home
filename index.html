@@ -9953,13 +9953,73 @@ async function checklistDailyResetIfNeeded() {
   renderChecklistSheet();
 }
 
-// 闹钟：迁移到 garden-agent 后端架构之前，这里靠复用 callAPI() 的既有管线——把提醒文案塞进
-// pendingAlarmTail，callAPI() 里会像记忆/日记注入一样把它拼进 dynamicTail 再清空，让AI用一次
-// "无用户消息"的正常生成把提醒说出来。
-// 迁移后主聊天不再由浏览器直接调用LLM，新的 /chat-main 契约里 /send 必须带一条真实用户消息、
-// /regenerate 必须指定一条已存在的AI消息重投——都没有对应"无用户输入、后端主动开口"的端点。
-// 判断：这里没有对应契约可用，暂时只做本地清单认领/状态更新，不再触发AI主动播报；
-// 等后端补上对应端点（比如 /chat-main/nudge）再把这段接回去。
+/* ============================================================
+定时清单 · 到点真的响（2026-12-11 补上最后一米）
+------------------------------------------------------------
+历史：迁移到 garden-agent 后，claimDueChecklistAlarms 认领到期的行只做了
+`local.notified = 1` + `renderChecklistSheet()`——没弹任何东西。而 claim 是
+原子认领（notified 0→1，一次性），认领完这条提醒就永久失效，用户看到的就是
+"清单闹钟再也不响了"。断点不在通知通道（notifyPush 早就有），在一米没接。
+
+现在认领到 due 之后真的弹系统通知：
+  - iOS 只在"添加到主屏幕"打开的 web app 里有通知能力，Safari 标签页没有；
+  - 权限复用 Settings 里推送开关已经请求过的那一份，这里**不**再弹权限框
+    （iOS 要求 Notification.requestPermission 必须由用户手势同步触发）；
+  - 走 sw.js 的 showNotification，点击通知能回到已打开的窗口；
+  - 没权限就退化成页内 toast，至少不会彻底沉默。
+
+仍待后端补最后一块：/chat-main/nudge 这类"无用户输入、后端主动开口"的端点，
+让喵喵用自己语气把这件事说出来。前端不再承担那个职责，pendingAlarmTail 已是死变量。
+============================================================ */
+let checklistNotifyHintShown = false;
+function checklistNotifyAllowed() {
+  return typeof Notification !== 'undefined' && Notification.permission === 'granted';
+}
+// 合并成一条通知的正文：单条截 60 字，总量硬封顶 maxLen，放不下就用省略号收尾。
+// 锁屏上超过两三行就只剩噪音了，宁可少给两条也不要糊一屏。
+function checklistNotifyBody(rows, maxLen) {
+  const lines = [];
+  for (const r of rows) {
+    const raw = String(r.body || '').replace(/\s+/g, ' ').trim();
+    if (!raw) continue;
+    lines.push('· ' + (raw.length > 60 ? raw.slice(0, 60) + '…' : raw));
+  }
+  const ELL = '\n…';
+  let out = '';
+  for (let i = 0; i < lines.length; i++) {
+    const isLast = i === lines.length - 1;
+    const next = out ? out + '\n' + lines[i] : lines[i];
+    // 非最后一条必须给省略号留位置，否则"再加一条"会把总长度顶过上限
+    const limit = isLast ? maxLen : maxLen - ELL.length;
+    if (next.length <= limit) { out = next; continue; }
+    if (out) return out + ELL;
+    return isLast ? lines[i].slice(0, maxLen) : lines[i].slice(0, limit) + ELL;
+  }
+  return out;
+}
+async function notifyChecklistDue(rows) {
+  const items = (rows || []).filter(r => r && String(r.body || '').trim());
+  if (!items.length) return;
+  const title = items.length > 1 ? `有 ${items.length} 件事到点了` : '该干活了';
+  const body = checklistNotifyBody(items, 300);
+  const inline = title + '：' + body.replace(/\n/g, ' ');
+  if (!checklistNotifyAllowed()) {
+    showToast(inline, 5000);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'denied' && !checklistNotifyHintShown) {
+      checklistNotifyHintShown = true;
+      showToast('通知权限被拒，去 设置 → 通知 里打开', 5000);
+    }
+    return;
+  }
+  try {
+    const reg = swRegistration || (navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null);
+    if (reg) { await reg.showNotification(title, { body, tag: 'checklist-alarm', renotify: true }); return; }
+    new Notification(title, { body });
+  } catch (e) {
+    console.warn('清单闹钟通知失败', e);
+    showToast(inline, 5000);
+  }
+}
 async function checklistTick() {
   await checklistDailyResetIfNeeded();
   if (!window.supabaseChecklist) return;
@@ -9970,9 +10030,14 @@ async function checklistTick() {
     if (due.length === 0) return;
     due.forEach(row => { const local = checklist.find(c => c.id === row.id); if (local) { local.notified = 1; local.updated_at = row.updated_at; } });
     renderChecklistSheet();
+    notifyChecklistDue(due).catch(e => console.warn('清单闹钟通知出错', e));
   } catch(e) { console.warn('清单闹钟tick出错', e); }
 }
 function startChecklistTick() { checklistTick(); setInterval(checklistTick, 30000); }
+// 后台标签页的 setInterval 会被系统降到很低频甚至暂停，回前台立刻补认领一次，
+// 免得"我明明在用，刚才到点那条却没响"。claim 是原子 0→1，重复调用不会重复提醒。
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checklistTick(); });
+window.addEventListener('pageshow', () => checklistTick());
 
 // ── AI 操作清单：标记格式见 DEFAULT_FORMAT_CONTENT 第6条 ──
 function extractChecklistMarkers(text) {
