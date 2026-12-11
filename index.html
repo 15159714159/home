@@ -10012,7 +10012,13 @@ async function notifyChecklistDue(rows) {
     return;
   }
   try {
-    const reg = swRegistration || (navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null);
+    // iOS 上 `new Notification()` 构造器不可用（只有 ServiceWorkerRegistration.showNotification
+    // 能弹），所以这里优先拿/注册 SW；注册失败才退回构造器（桌面浏览器是好的）。
+    let reg = swRegistration;
+    if (!reg && navigator.serviceWorker) {
+      reg = await navigator.serviceWorker.getRegistration();
+      if (!reg && typeof registerServiceWorker === 'function') reg = await registerServiceWorker();
+    }
     if (reg) { await reg.showNotification(title, { body, tag: 'checklist-alarm', renotify: true }); return; }
     new Notification(title, { body });
   } catch (e) {
