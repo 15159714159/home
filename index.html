@@ -2136,6 +2136,11 @@ border-radius: 20px; width: 84%; max-width: 320px; margin: 0 auto;
         <label class="ios-switch"><input type="checkbox" id="cfgWakeEngineEnabled"><span class="ios-switch-slider"></span></label>
       </div>
       <div class="space-hint" id="wakeEngineHint">开启后喵喵会不定期自己"醒来"一小段私人时间，跟你聊天无关，随时可以关掉。</div>
+      <div class="setting-row" style="border-top:none; padding-top:2px;">
+        <span class="setting-row-label" style="opacity:.75;">她现在判成什么情境</span>
+        <span class="space-hint" id="situationNowHint" style="margin:0; text-align:right;">—</span>
+      </div>
+      <div class="space-hint" id="situationWakeHint">除了旧的随机唤醒，还有一条"看情境"的通道：认出你在上课/学习/外出/睡觉/闲逛/生气，按不同节奏回来。生气了它不主动来，但你一有动静它立刻就到。</div>
       <div class="setting-row" style="border-bottom:none;">
         <span class="setting-row-label">自动唤醒平均间隔</span>
         <input class="space-input" id="cfgWakeIntervalMin" type="number" min="10" max="480" step="5" value="30" style="width:90px; margin-bottom:0; text-align:right;">
@@ -3172,6 +3177,7 @@ function loadChatSettings() {
   cfgClaudeNativeEl.checked = !!c.claudeNative;
   cfgMaxTokensEl.value = c.maxTokens || 4096;
   cfgToolsEnabledEl.checked = !!c.toolsEnabled;
+  renderSituationNow(); // 第五期：情境卡片（异步拉一次，失败就显示"—"）
   cfgWakeIntervalMinEl.value = c.wakeIntervalMin || 30;
   cfgWakeToolRoundLimitEl.value = c.wakeToolRoundLimit || 12;
   cfgWakePromptTemplateEl.value = c.wakePromptTemplate || '';
@@ -3211,6 +3217,30 @@ cfgWakeIntervalMinEl.addEventListener('change', () => {
   scheduleAiConfigSync();
 });
 // 私人时间工具调用轮数上限：范围 2-24，默认 12；跟间隔设置一样的钳制+同步套路。
+// ============================================================
+// 第五期：设置页显示"她现在判成什么情境、下次什么时候醒"。
+// 只读快照接口，不改任何设置；进设置页时拉一次 + 每 30 秒刷新（页面在后台就停）。
+// ============================================================
+let situationNowLoaded = false;
+async function renderSituationNow() {
+  const el = document.getElementById('situationNowHint');
+  if (!el || !window.supabaseSituation) return;
+  const { data } = await window.supabaseSituation.getSituation();
+  if (!data || data.ready === false) { el.textContent = '—'; return; }
+  situationNowLoaded = true;
+  const parts = [];
+  parts.push(data.label || '未知');
+  if (data.next_wake_in_min != null) {
+    const m = data.next_wake_in_min;
+    parts.push(m <= 0 ? '马上' : `${m} 分钟后`);
+  } else if (data.mode === 'on_event') {
+    parts.push('等你动静');
+  }
+  el.textContent = parts.join(' · ');
+  el.title = [data.why, data.source ? '来源：' + data.source : ''].filter(Boolean).join('\n');
+}
+setInterval(() => { if (!document.hidden && situationNowLoaded !== null) renderSituationNow(); }, 30000);
+
 cfgWakeToolRoundLimitEl.addEventListener('change', () => {
   let v = Number(cfgWakeToolRoundLimitEl.value) || 12;
   v = Math.min(24, Math.max(2, v));
@@ -4748,6 +4778,33 @@ function supabaseRowToDiaryItem(row) {
 // 写的日记，本设备/其它设备永远看不到——本地只认自己这个标签页写过的记录。
 // 合并策略跟 refreshMemoryFromSupabase 一致：按 sbId 匹配已有本地行就地更新内容，
 // 云端有本地没有的（sbId 未出现过）追加进来，本地独有（还没同步成功的，没有 sbId）保留不动。
+// ============================================================
+// 情境驱动唤醒（2026-12-12 第五期）：告诉服务器"她是不是刚拿起手机"。
+// 三个信号：页面加载完成、切前台/切后台、任意交互（节流 30 秒）。
+// 全部 fire-and-forget + 失败静默：这是调度用的弱信号，绝不能因为上报失败影响聊天。
+// ============================================================
+let lastPresenceAt = 0;
+function reportPresence(event) {
+  try {
+    if (!window.supabaseSituation || !window.supabaseSituation.reportPresence) return;
+    // active 是高频信号，节流 30 秒；foreground/background 每次都发（状态确实变了）
+    if (event === 'active') {
+      const now = Date.now();
+      if (now - lastPresenceAt < 30000) return;
+      lastPresenceAt = now;
+    }
+    window.supabaseSituation.reportPresence(event).catch(() => {});
+  } catch (e) {}
+}
+// 任意交互 → active。用 capture 阶段 + passive，不影响任何现有 handler。
+['pointerdown', 'keydown', 'focusin'].forEach(type => {
+  document.addEventListener(type, () => reportPresence('active'), { capture: true, passive: true });
+});
+document.addEventListener('visibilitychange', () => {
+  reportPresence(document.hidden ? 'background' : 'foreground');
+});
+window.addEventListener('pageshow', () => reportPresence('foreground'));
+
 async function refreshDiariesFromSupabase() {
   if (!window.supabaseDiary) return;
   try {
@@ -11058,6 +11115,7 @@ window.addEventListener('DOMContentLoaded', () => {
   await loadPlans();
   await loadDiaries();
   refreshDiariesFromSupabase(); // 不 await：先用本地缓存渲染，云端数据拉回来后再补一次 renderDiaries()，跟记忆/清单同一套"本地优先、云端补齐"节奏
+  reportPresence('foreground'); // 第五期：页面起来了 = 她在 / 刚回来。情境唤醒据此判"该不该回来看看"。
   loadWindowStart();
   appPersona = buildPersonaFromPresets() || appPersona;
   loadChatSettings();

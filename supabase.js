@@ -220,6 +220,21 @@ async function pollMainChat() {
   finally { mainPollInFlight = false; }
 }
 
+// === Situation Wake（2026-12-12 第五期）===
+// 情境驱动唤醒要判"她是不是刚拿起手机"。服务器看不见浏览器，只能靠这里主动上报。
+// event：foreground（回到前台）/ background（切后台）/ active（任意交互）
+// ⚠️ 用 catch 兜掉一切错误：这只是个调度用的弱信号，绝不能因为它报错打断页面。
+export async function reportPresence(event) {
+  try { return await api('/presence', { event }); } catch { return { data: null, error: null }; }
+}
+export async function getSituation() {
+  try {
+    const { data, error } = await api('/situation', {});
+    if (error) return { data: null, error };
+    return { data: (data && data.data) ? data.data : data, error: null, tunables: data && data.tunables };
+  } catch (e) { return { data: null, error: { message: String(e) } }; }
+}
+
 // === AI Config ===
 export async function upsertAiConfig(payload) {
   return api('/ai-config', payload);
@@ -270,3 +285,4 @@ window.supabaseChecklist = { getChecklist, addChecklistItem, updateChecklistItem
 window.supabaseAiConfig = { upsertAiConfig };
 window.supabaseMood = { getMood, upsertMood };
 window.supabaseWakeEngine = { getWakeEngineEnabled, setWakeEngineEnabled };
+window.supabaseSituation = { reportPresence, getSituation };
