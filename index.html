@@ -10043,10 +10043,6 @@ async function checklistTick() {
     notifyChecklistDue(due).catch(e => console.warn('清单闹钟通知出错', e));
   } catch(e) { console.warn('清单闹钟tick出错', e); }
 }
-function startChecklistTick() {
-  checklistTickReady = true;
-  checklistTick(); setInterval(checklistTick, 30000);
-}
 // 后台标签页的 setInterval 会被系统降到很低频甚至暂停，回前台立刻补认领一次，
 // 免得"我明明在用，刚才到点那条却没响"。claim 是原子 0→1，重复调用不会重复提醒。
 //
@@ -10054,8 +10050,14 @@ function startChecklistTick() {
 // loadChecklistFromSupabase 还没 resolve。若放它进去，checklistDailyResetIfNeeded
 // 会先看到 checklist.length === 0 就 return——但 LS_CHECKLIST_RESET 已经写成今天了，
 // 于是当天的零点清零被永久跳过。必须等 startChecklistTick 之后才允许补跑。
+// 声明必须在 startChecklistTick 之前：let 有 TDZ，写后面一旦有人在脚本求值期间
+// 调到 startChecklistTick 就是 ReferenceError。
 let checklistTickReady = false;
-function checklistCatchUp() { if (checklistTickReady) checklistTick(); }
+function checklistCatchUp() { if (checklistTickReady) checklistTick().catch(e => console.warn('清单补跑出错', e)); }
+function startChecklistTick() {
+  checklistTickReady = true;
+  checklistTick(); setInterval(checklistTick, 30000);
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checklistCatchUp(); });
 window.addEventListener('pageshow', () => checklistCatchUp());
 
