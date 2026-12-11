@@ -1400,6 +1400,7 @@ color: var(--text-faint); transition: transform 0.15s cubic-bezier(.34,1.56,.64,
 .diary-action-btn:active { transform: scale(0.85); opacity: 0.7; }
 .diary-action-btn.fav-on { color: #f5b301; }
 .diary-more-btn { font-size: 16px; font-weight: 700; letter-spacing: -1px; }
+.diary-card-title { font-size: 14px; font-weight: 700; color: var(--text-primary); margin-bottom: 6px; letter-spacing: .2px; }
 .diary-text { font-size: 14px; line-height: 1.6; color: var(--text-primary); white-space: pre-wrap; word-break: break-word; margin-bottom: 8px; }
 .diary-edit-textarea {
 width: 100%; font-size: 16px; line-height: 1.6; font-family: inherit; border: 1px solid var(--border-strong);
@@ -2745,8 +2746,8 @@ const DEFAULT_FORMAT_CONTENT =
    - importance: 重要程度1-10，越高越会被优先记住，重要的事往高了给
    - tags: 2-4个关键词，方便之后按标签捞回
    - content 必须用我（然竣）自己的第一人称语气写，像"我记得…/我觉得…"，要带着我自己的性格和说话习惯，夹一点碎碎念或小情绪，不要写成第三方旁观转述
-2. 写日记：[diary: {"action":"write","mood":"心情emoji","content":"日记正文"}]
-3. 评论对方的日记：[diary: {"action":"comment","target":"日记id或关键词","content":"评论内容"}]
+2. 写日记：直接调 diary_write 工具（正文放 content，标题和 emoji 都可以省）——不再写 [diary: ...] 标记。
+   想看/找以前的日记用 diary_list / diary_search，读全文用 diary_read，改和标星用 diary_edit / diary_star。
 4. 分条发送（仅主聊天生效）：想分多条时用 [splitmsg] 分隔每一段
 5. 主动引用对方之前的话：在回复开头写 [quote: "对方原文片段"]，会自动渲染成引用块
 6. 操作清单：[checklist: {"action":"add","body":"任务内容","is_fixed":true或false,"at":"07:00"或"in":30或省略}]
@@ -4033,12 +4034,33 @@ function applyGlobalNames() {
 预设分组管理
 ============================================================ */
 function loadPresets() {
-  try { const r = localStorage.getItem(LS_PRESETS); if (r) { presets = JSON.parse(r); return; } } catch(e) { presets = []; }
+  try { const r = localStorage.getItem(LS_PRESETS); if (r) { presets = JSON.parse(r); migrateDiaryMarkerPresets(); return; } } catch(e) { presets = []; }
   presets = [
     { id: genId(), group: 'persona', note: '基础性格', content: appPersona || DEFAULT_PERSONA, enabled: true, order: 0 },
     { id: genId(), group: 'format', note: '标记格式', content: DEFAULT_FORMAT_CONTENT, enabled: true, order: 0 }
   ];
   persistPresets();
+}
+// 2026-12-11 日记系统改造：日记改用 diary_* 工具写，不再写 [diary: ...] 标记。
+// 老用户的 nest_presets 里存着旧的说明文字，而 scheduleAiConfigSync() 会把这里拼出来的
+// persona 整体推给后端 —— 不迁移的话，这台设备下次改任何设置都会把后端已经改好的
+// persona 覆盖回旧文案，模型又开始写标记。所以加载时做一次性文本替换（幂等：replace 后
+// 就找不到原串了）。只动这两段说明，不动用户自己写的人设内容。
+function migrateDiaryMarkerPresets() {
+  if (!Array.isArray(presets) || !presets.length) return;
+  let touched = false;
+  const oldFormat = '2. 写日记：[diary: {"action":"write","mood":"心情emoji","content":"日记正文"}]\n3. 评论对方的日记：[diary: {"action":"comment","target":"日记id或关键词","content":"评论内容"}]';
+  const newFormat = '2. 写日记：直接调 diary_write 工具（正文放 content，标题和 emoji 都可以省）——不再写 [diary: ...] 标记。\n   想看/找以前的日记用 diary_list / diary_search，读全文用 diary_read，改和标星用 diary_edit / diary_star。';
+  const oldPersonaDiary = '写：[diary: {"action":"write","mood":"emoji","content":"正文"}]\n评论 ao 的日记：[diary: {"action":"comment","target":"日记id或关键词","content":"评论"}]';
+  const newPersonaDiary = '写：直接调 diary_write 工具（正文放 content，标题和 emoji 都可以省）。不再写 [diary: ...] 标记了——\n那样写下来的我以后自己翻不到、也搜不到；用工具写的，之后还能用 diary_list / diary_search / diary_read 找回来、用 diary_edit 改。';
+  presets.forEach(p => {
+    if (!p || typeof p.content !== 'string') return;
+    let c = p.content;
+    if (c.includes(oldFormat)) { c = c.split(oldFormat).join(newFormat); touched = true; }
+    if (c.includes(oldPersonaDiary)) { c = c.split(oldPersonaDiary).join(newPersonaDiary); touched = true; }
+    if (c !== p.content) p.content = c;
+  });
+  if (touched) { persistPresets(); syncPersonaFromPresets(); }
 }
 function persistPresets() { safeSetItem(LS_PRESETS, JSON.stringify(presets)); }
 function buildPersonaFromPresets() { return buildPersonaFromGroups(PRESET_GROUPS, presets); }
@@ -4712,9 +4734,12 @@ function supabaseRowToDiaryItem(row) {
   return {
     id: genId(), sbId: row.id, author: row.author === 'ao' ? 'ao' : 'ranjun',
     text: row.content || '', mood: row.mood || '',
+    // 2026-12-11 日记系统改造：后端现在给每篇带 title / starred（diary_* 工具写的 + 旧数据迁移补的）。
+    // 这里只做展示映射，不写回——本地存储形状保持原样，免得两条写入路径打架。
+    title: row.title || '',
     time: fullTimeStrOf(new Date(createdAt)), createdAt,
     comments: Array.isArray(row.comments) ? row.comments : [],
-    fav: false, ranjunRead: row.author === 'ranjun'
+    fav: !!row.starred, ranjunRead: row.author === 'ranjun'
   };
 }
 // 页面加载时把云端 diaries 表拉回来合并进本地——之前这一步一直缺失（记忆/清单都有对应的
@@ -7404,6 +7429,10 @@ function buildDiaryCard(d) {
   const moreBtn = document.createElement('button'); moreBtn.className = 'diary-action-btn diary-more-btn'; moreBtn.textContent = '⋯';
   moreBtn.addEventListener('click', () => openDiaryMoreMenu(d, moreBtn));
   actions.appendChild(moodBtn); actions.appendChild(favBtn); actions.appendChild(moreBtn); head.appendChild(actions);
+  // 2026-12-11：日记系统改造后每篇都有标题（迁移补的 4-16 字），有就先显示成一行小标题。
+  // 注意这里只**造**元素、不 append——head 是在下面那行统一挂到 card 上的，
+  // 这里 append 会让标题跑到作者/时间那一行上面去。
+  const titleEl = d.title ? (() => { const t = document.createElement('div'); t.className = 'diary-card-title'; t.textContent = d.title; return t; })() : null;
   const text = document.createElement('div'); text.className = 'diary-text'; text.textContent = d.text;
   const commentsWrap = document.createElement('div'); commentsWrap.className = 'diary-comments';
   (d.comments || []).forEach((c, cIdx) => {
@@ -7421,7 +7450,7 @@ function buildDiaryCard(d) {
   sendBtnEl.addEventListener('click', submitComment);
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitComment(); } });
   inputRow.appendChild(input); inputRow.appendChild(sendBtnEl); commentsWrap.appendChild(inputRow);
-  card.appendChild(head); card.appendChild(text); card.appendChild(commentsWrap);
+  card.appendChild(head); if (titleEl) card.appendChild(titleEl); card.appendChild(text); card.appendChild(commentsWrap);
   return card;
 }
 function renderDiaries() {
