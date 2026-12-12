@@ -4796,12 +4796,63 @@ function reportPresence(event) {
     window.supabaseSituation.reportPresence(event).catch(() => {});
   } catch (e) {}
 }
+// ============================================================
+// 任务四（2026-12-12）：GOTO —— 服务器把我"拉回聊天页"的信号。
+// 只在**前台**轮询（页面隐藏就停），因为 iOS 后台 PWA 会被挂起、轮询也跑不了；
+// 而 webapp:// 打开 PWA 的那一瞬间它刚回到前台，第一个轮询就能拿到 —— 时序刚好对上。
+// 平时 15 秒轻查一次（响应约 20 字节），知道"有信号在飞"时提到 1.5 秒。
+// ============================================================
+let gotoTimer = null;
+let gotoFastUntil = 0;     // 在这之前用高频轮询
+let gotoLastPollAt = 0;
+
+function gotoPollInterval() {
+  return Date.now() < gotoFastUntil ? 1500 : 15000;
+}
+
+async function pollGotoSignal() {
+  if (document.hidden) return;
+  if (!window.supabaseSituation || !window.supabaseSituation.checkGotoSignal) return;
+  gotoLastPollAt = Date.now();
+  let r;
+  try { r = await window.supabaseSituation.checkGotoSignal(); } catch { return; }
+  if (!r || !r.goto) {
+    // 服务器说"还在路上"（手机还没查过）：接下来 30 秒用高频轮询盯紧
+    if (r && r.waiting) gotoFastUntil = Date.now() + 30000;
+    return;
+  }
+  if (!r.first) return;   // 已经跳过了，别重复跳
+  // 真的到了：切到聊天页 + 滚到底 + 告诉服务器"我到了"
+  try {
+    switchPage('chat');
+    const sc = document.getElementById('chatScroll');
+    if (sc) sc.scrollTop = sc.scrollHeight;
+    if (r.why) showToast('喵喵在等你');
+  } catch (e) {}
+  try { window.supabaseSituation.ackGotoSignal(); } catch (e) {}
+  gotoFastUntil = 0;
+}
+
+function scheduleGotoPoll() {
+  if (gotoTimer) clearTimeout(gotoTimer);
+  const tick = async () => {
+    await pollGotoSignal();
+    if (!document.hidden) gotoTimer = setTimeout(tick, gotoPollInterval());
+  };
+  gotoTimer = setTimeout(tick, gotoPollInterval());
+}
+
 // 任意交互 → active。用 capture 阶段 + passive，不影响任何现有 handler。
 ['pointerdown', 'keydown', 'focusin'].forEach(type => {
   document.addEventListener(type, () => reportPresence('active'), { capture: true, passive: true });
 });
 document.addEventListener('visibilitychange', () => {
   reportPresence(document.hidden ? 'background' : 'foreground');
+  // 回到前台立刻查一次 GOTO（webapp:// 拉起来的那一刻就是这里）
+  if (!document.hidden) {
+    gotoFastUntil = Date.now() + 20000;   // 刚回来这 20 秒用高频，抓住 GOTO 信号
+    pollGotoSignal();
+  }
 });
 window.addEventListener('pageshow', () => reportPresence('foreground'));
 
@@ -11116,6 +11167,8 @@ window.addEventListener('DOMContentLoaded', () => {
   await loadDiaries();
   refreshDiariesFromSupabase(); // 不 await：先用本地缓存渲染，云端数据拉回来后再补一次 renderDiaries()，跟记忆/清单同一套"本地优先、云端补齐"节奏
   reportPresence('foreground'); // 第五期：页面起来了 = 她在 / 刚回来。情境唤醒据此判"该不该回来看看"。
+  // 任务四：开始盯 GOTO 信号（平时 15 秒一次，很便宜）
+  scheduleGotoPoll();
   loadWindowStart();
   appPersona = buildPersonaFromPresets() || appPersona;
   loadChatSettings();

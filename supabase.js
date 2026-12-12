@@ -227,6 +227,20 @@ async function pollMainChat() {
 export async function reportPresence(event) {
   try { return await api('/presence', { event }); } catch { return { data: null, error: null }; }
 }
+// 2026-12-12 任务四：GOTO —— 服务器有没有"把我拉回聊天页"的信号。
+// 返回 { goto: false } 或 { goto: true, why, first }；first=true 表示这是第一次投递
+// （前端据此只跳一次，不然后面每 1.5 秒都重跳）。
+export async function checkGotoSignal() {
+  try {
+    const { data, error } = await api('/phone-signal', {});
+    if (error) return { goto: false };
+    return data && typeof data === 'object' ? data : { goto: false };
+  } catch { return { goto: false }; }
+}
+export async function ackGotoSignal() {
+  try { return await api('/phone-signal', { ack: true }); } catch { return { data: null, error: null }; }
+}
+
 export async function getSituation() {
   try {
     const { data, error } = await api('/situation', {});
@@ -285,4 +299,4 @@ window.supabaseChecklist = { getChecklist, addChecklistItem, updateChecklistItem
 window.supabaseAiConfig = { upsertAiConfig };
 window.supabaseMood = { getMood, upsertMood };
 window.supabaseWakeEngine = { getWakeEngineEnabled, setWakeEngineEnabled };
-window.supabaseSituation = { reportPresence, getSituation };
+window.supabaseSituation = { reportPresence, getSituation, checkGotoSignal, ackGotoSignal };
